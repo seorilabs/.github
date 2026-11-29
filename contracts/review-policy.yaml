@@ -86,6 +86,15 @@ stages:
     order: 2
     allRequired: true
 
+optionalPullRequestReview:
+  provider: copilot
+  trigger: manual-review-request
+  afterPullRequestCreation: true
+  requestWhen: additional-review-needed
+  mode: advisory
+  countsAsApproval: false
+  blocking: false
+
 mergeGate:
   codeReviewThreadsResolved: true
   localReviewFindingsHandled: true

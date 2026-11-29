@@ -124,7 +124,7 @@ PR 규칙:
 - PR description에 `Closes #123` 또는 `Refs #123`로 실행 티켓을 연결한다.
 - agent PR은 [agent-contribution-contract.md](../agent-governance/agent-contribution-contract.md)를 따른다.
 - 배포/릴리즈 PR은 `Approval`을 `Release approval`로 두고 사람 승인을 받은 뒤 Release stage로 이동한다.
-- 코드 변경 PR은 `contracts/review-policy.yaml`에 따라 Ready 전에 작성 agent가 로컬 모델 리뷰(`local-model-review`)를 한 번 돌린다. 봇 리뷰 요청과 저장소 예외는 없다. 지적 수용 기준, 회차, 실패 처리는 [CONTRIBUTING.md](../../CONTRIBUTING.md#review-and-merge)를 따른다.
+- 코드 변경 PR은 `contracts/review-policy.yaml`에 따라 Ready 전에 작성 agent가 로컬 모델 리뷰(`local-model-review`)를 한 번 돌린다. PR 생성 뒤 추가 검토가 필요하면 Copilot 리뷰를 직접 요청할 수 있다. 요청 방법과 지적 처리는 [CONTRIBUTING.md](../../CONTRIBUTING.md#review-and-merge)를 따른다.
 
 ## Auto-add 운영
 

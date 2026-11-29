@@ -139,7 +139,7 @@ test("모든 stack profile은 SDK git submodule 배포를 금지한다", () => {
   }
 });
 
-test("상시 자동 코드 리뷰 없이 로컬 모델 리뷰 단계만 계약된다", () => {
+test("필수 단계에는 로컬 모델 리뷰와 저장소 검사만 포함한다", () => {
   assert.deepEqual(
     reviewPolicy.stages.map(({ id }) => id),
     ["local-model-review", "required-checks"],
@@ -189,6 +189,18 @@ test("상시 자동 코드 리뷰 없이 로컬 모델 리뷰 단계만 계약�
       "translations-only-change",
     ],
   );
+});
+
+test("Copilot은 PR 생성 후 추가 검토가 필요할 때만 직접 요청한다", () => {
+  assert.deepEqual(reviewPolicy.optionalPullRequestReview, {
+    provider: "copilot",
+    trigger: "manual-review-request",
+    afterPullRequestCreation: true,
+    requestWhen: "additional-review-needed",
+    mode: "advisory",
+    countsAsApproval: false,
+    blocking: false,
+  });
 });
 
 test("저장소 예외 없이 모든 저장소의 코드·설정 변경에 로컬 리뷰 의무가 있다", () => {
