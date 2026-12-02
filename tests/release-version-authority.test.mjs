@@ -1687,6 +1687,26 @@ test('RN Play build는 Backoffice가 관리하는 선택적 Play Games public bi
   assert.match(build.run, /-PversionCodeOverride="\$APP_VERSION_CODE"/u);
 });
 
+test('RN Play build는 앱 저장소 vars의 AdMob public ID를 prebuild와 release 번들에 넘긴다', () => {
+  const definition = parse(workflowText('rn-deploy-google-play.yml'));
+  const steps = definition.jobs['build-aab'].steps;
+  const prepare = steps.find(({ name }) => name === 'Prepare native project');
+  const build = steps.find(({ name }) => name === 'Build signed Android AAB');
+  assert.equal(
+    prepare.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID,
+    '${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}',
+  );
+  for (const key of [
+    'EXPO_PUBLIC_ADMOB_ANDROID_APP_ID',
+    'EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID',
+    'EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID',
+    'EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID',
+    'EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID',
+  ]) {
+    assert.equal(build.env[key], `\${{ vars.${key} }}`);
+  }
+});
+
 test('Godot 릴리즈 경로는 명시된 preset 하나에만 태그 파생 버전을 주입한다', () => {
   // 주입 대상 preset과 export 대상 preset이 같은 변수여야 다른 preset을 덮어쓰지 않는다.
   const androidWorkflow = workflowText('godot-deploy-google-play.yml');

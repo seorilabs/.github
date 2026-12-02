@@ -274,6 +274,9 @@ jobs:
           SEORI_RELEASE_VERSION: ${{ steps.release.outputs.version_name }}
           SEORI_RELEASE_VERSION_CODE: ${{ steps.release.outputs.android_version_code }}
           SEORI_RELEASE_SOURCE_SHA: ${{ steps.tag.outputs.sha }}
+          # 선택적 AdMob public binding. 앱 저장소 vars에 둔 실운영 앱 ID를 prebuild가 manifest에 쓴다.
+          # 비어 있으면 @seorilabs/expo-release-plugin이 Google 테스트 앱 ID로 대체한다.
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
         run: |
           set -euo pipefail
           node "$PREPARE_SCRIPT" --android
@@ -363,6 +366,13 @@ jobs:
           # 이를 소비하지 않는 앱에서는 빈 값이라 기존 Gradle 계약에 영향을 주지 않는다.
           PLAY_GAMES_PROJECT_ID: ${{ vars.PLAY_GAMES_PROJECT_ID }}
           PLAY_GAMES_LEADERBOARD_ID: ${{ vars.PLAY_GAMES_LEADERBOARD_ID }}
+          # 선택적 AdMob public binding. release JS 번들이 EXPO_PUBLIC_* 값을 인라인한다.
+          # 비어 있으면 @seorilabs/app-mobile-kit이 Google 테스트 광고 단위로 대체한다.
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID }}
         run: ./gradlew :app:bundleRelease --no-daemon -PversionNameOverride="$APP_VERSION_NAME" -PversionCodeOverride="$APP_VERSION_CODE"
 
       # Gradle이 override를 무시하거나 프로젝트 값이 남아 있으면 여기서 fail-closed한다.
