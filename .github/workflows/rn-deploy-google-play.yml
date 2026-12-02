@@ -264,6 +264,39 @@ jobs:
             [ -f apps/mobile/package-lock.json ] && npm ci --prefix apps/mobile || true
           fi
 
+      # AdMob public binding을 일부만 채우면 manifest 앱 ID와 광고 단위가 서로 다른 계정이 되거나
+      # 테스트 앱 ID에 실운영 단위가 붙어 광고가 나가지 않는다. 하나라도 있으면 묶음 전체를 맞춘다.
+      - name: Validate AdMob public binding
+        shell: bash
+        env:
+          PREPARE_SCRIPT: ${{ inputs.prepare_script }}
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID }}
+        run: |
+          set -euo pipefail
+          app_id="${EXPO_PUBLIC_ADMOB_ANDROID_APP_ID:-}"
+          units=("${EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID:-}" "${EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID:-}" \
+            "${EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID:-}" "${EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID:-}")
+          any_unit=""
+          for unit in "${units[@]}"; do [ -n "$unit" ] && any_unit=1; done
+          if [ -z "$app_id" ] && [ -z "$any_unit" ]; then
+            echo "AdMob public binding 없음: Google 테스트 ID로 빌드한다."
+            exit 0
+          fi
+          [ -n "$app_id" ] || { echo "광고 단위 vars가 있으면 EXPO_PUBLIC_ADMOB_ANDROID_APP_ID도 필요하다." >&2; exit 1; }
+          [ -n "$PREPARE_SCRIPT" ] || { echo "AdMob 앱 ID는 prebuild가 manifest에 쓴다. prepare_script가 비어 있으면 적용되지 않는다." >&2; exit 1; }
+          [[ "$app_id" =~ ^ca-app-pub-([0-9]{16})~[0-9]+$ ]] || { echo "EXPO_PUBLIC_ADMOB_ANDROID_APP_ID 형식이 아니다." >&2; exit 1; }
+          publisher="${BASH_REMATCH[1]}"
+          [ "$publisher" != "3940256099942544" ] || { echo "Google 테스트 앱 ID는 실운영 binding으로 쓸 수 없다." >&2; exit 1; }
+          for unit in "${units[@]}"; do
+            [ -z "$unit" ] && continue
+            [[ "$unit" =~ ^ca-app-pub-${publisher}/[0-9]+$ ]] || { echo "광고 단위가 앱 ID와 같은 게시자 ID의 ca-app-pub-${publisher}/… 형식이 아니다." >&2; exit 1; }
+          done
+          echo "AdMob public binding 확인: 게시자 ca-app-pub-${publisher}"
+
       - name: Prepare native project
         if: inputs.prepare_script != ''
         shell: bash
@@ -274,6 +307,9 @@ jobs:
           SEORI_RELEASE_VERSION: ${{ steps.release.outputs.version_name }}
           SEORI_RELEASE_VERSION_CODE: ${{ steps.release.outputs.android_version_code }}
           SEORI_RELEASE_SOURCE_SHA: ${{ steps.tag.outputs.sha }}
+          # 선택적 AdMob public binding. 앱 저장소 vars에 둔 실운영 앱 ID를 prebuild가 manifest에 쓴다.
+          # 비어 있으면 @seorilabs/expo-release-plugin이 Google 테스트 앱 ID로 대체한다.
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
         run: |
           set -euo pipefail
           node "$PREPARE_SCRIPT" --android
@@ -363,6 +399,13 @@ jobs:
           # 이를 소비하지 않는 앱에서는 빈 값이라 기존 Gradle 계약에 영향을 주지 않는다.
           PLAY_GAMES_PROJECT_ID: ${{ vars.PLAY_GAMES_PROJECT_ID }}
           PLAY_GAMES_LEADERBOARD_ID: ${{ vars.PLAY_GAMES_LEADERBOARD_ID }}
+          # 선택적 AdMob public binding. release JS 번들이 EXPO_PUBLIC_* 값을 인라인한다.
+          # 비어 있으면 @seorilabs/app-mobile-kit이 Google 테스트 광고 단위로 대체한다.
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID }}
+          EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_OPEN_ID }}
         run: ./gradlew :app:bundleRelease --no-daemon -PversionNameOverride="$APP_VERSION_NAME" -PversionCodeOverride="$APP_VERSION_CODE"
 
       # Gradle이 override를 무시하거나 프로젝트 값이 남아 있으면 여기서 fail-closed한다.
