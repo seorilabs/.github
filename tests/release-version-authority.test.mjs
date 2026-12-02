@@ -1705,6 +1705,33 @@ test('RN Play build는 앱 저장소 vars의 AdMob public ID를 prebuild와 rele
   ]) {
     assert.equal(build.env[key], `\${{ vars.${key} }}`);
   }
+  const validateIndex = steps.findIndex(({ name }) => name === 'Validate AdMob public binding');
+  assert.ok(validateIndex >= 0 && validateIndex < steps.indexOf(prepare));
+});
+
+test('RN Play AdMob binding 검사는 일부만 채운 값과 다른 게시자, 테스트 앱 ID를 막는다', () => {
+  const definition = parse(workflowText('rn-deploy-google-play.yml'));
+  const step = definition.jobs['build-aab'].steps.find(({ name }) => name === 'Validate AdMob public binding');
+  const keys = ['APP_ID', 'BANNER_ID', 'INTERSTITIAL_ID', 'REWARDED_ID', 'APP_OPEN_ID'];
+  const run = (values, prepareScript = 'scripts/prepare-native.mjs') => {
+    const env = { PATH: process.env.PATH, PREPARE_SCRIPT: prepareScript };
+    for (const key of keys) env[`EXPO_PUBLIC_ADMOB_ANDROID_${key}`] = values[key] ?? '';
+    return spawnSync('bash', ['-c', step.run], { env, encoding: 'utf8' }).status;
+  };
+  const pub = '1234567890123456';
+  const full = {
+    APP_ID: `ca-app-pub-${pub}~111`,
+    BANNER_ID: `ca-app-pub-${pub}/1`,
+    INTERSTITIAL_ID: `ca-app-pub-${pub}/2`,
+    REWARDED_ID: `ca-app-pub-${pub}/3`,
+    APP_OPEN_ID: `ca-app-pub-${pub}/4`,
+  };
+  assert.equal(run({}), 0);
+  assert.equal(run(full), 0);
+  assert.equal(run({ ...full, APP_ID: '' }), 1);
+  assert.equal(run(full, ''), 1);
+  assert.equal(run({ ...full, BANNER_ID: 'ca-app-pub-6543210987654321/1' }), 1);
+  assert.equal(run({ ...full, APP_ID: 'ca-app-pub-3940256099942544~3347511713' }), 1);
 });
 
 test('Godot 릴리즈 경로는 명시된 preset 하나에만 태그 파생 버전을 주입한다', () => {
