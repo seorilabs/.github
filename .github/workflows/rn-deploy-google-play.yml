@@ -360,7 +360,7 @@ jobs:
           yes 2>/dev/null | "$sm" --licenses >/dev/null
           st="${PIPESTATUS[1]}"; set -o pipefail
           [ "$st" -eq 0 ] || exit "$st"
-          "$sm" "platform-tools" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmdline-tools;latest"
+          "$sm" "platform-tools" "platforms;android-35" "platforms;android-36" "platforms;android-37.0" "build-tools;35.0.0" "build-tools;36.0.0" "build-tools;37.0.0" "cmdline-tools;latest"
 
       - name: Validate and restore upload keystore
         shell: bash
