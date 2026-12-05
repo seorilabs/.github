@@ -2015,6 +2015,7 @@ test('릴리즈 경로는 최소 권한과 승인된 러너 라우팅을 유지�
     'seorilabs-x64',
     'ubuntu-latest',
     'macos-26',
+    "${{ inputs.use_xcode_27 && 'xcode-27' || 'macos-26' }}",
     "${{ (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-latest') || 'seorilabs-x64' }}",
     visibilityRoutedRunner,
     "${{ github.repository == 'seorilabs/betta-raising' && github.event.repository.private == true && inputs.betta_internal_bootstrap_id != '' && 'seorilabs-x64-android' || 'ubuntu-latest' }}",

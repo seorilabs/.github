@@ -8,3 +8,4 @@ self-hosted-runner:
     # 이전 중인 호출부가 아직 넘기는 레거시 라벨. 호출부 이전이 끝나면 제거한다.
     - seorilabs-rpi-arm64
     - macos-26
+    - xcode-27
