@@ -120,7 +120,7 @@ on:
         default: ""
         type: string
       use_xcode_27:
-        description: "Xcode 27 러너에서 빌드하고 iOS 27 SDK 이상인지 확인한다."
+        description: "승인된 앱을 Xcode 27 러너에서 빌드하고 iOS 27 SDK 이상인지 확인한다."
         required: false
         type: boolean
         default: false
@@ -153,24 +153,34 @@ jobs:
   verify-apple-route:
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || 'seorilabs-x64' }}
     timeout-minutes: 2
+    outputs:
+      use_xcode_27: ${{ steps.route.outputs.use_xcode_27 }}
     steps:
       - name: Require the matching Apple executor
+        id: route
         shell: bash
         env:
           PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+          REQUEST_XCODE_27: ${{ inputs.use_xcode_27 }}
         run: |
           set -euo pipefail
           if [ "$PRIVATE_REPOSITORY" = "true" ]; then
             echo "private Apple archive·upload는 Xcode Cloud 경로가 필요합니다." >&2
             exit 1
           fi
+          if [[ "$REQUEST_XCODE_27" == true && "$CALLER_REPOSITORY" != seorilabs/crossword-puzzle ]]; then
+            echo "::error::Xcode 27 runner is not enabled for this repository."
+            exit 1
+          fi
+          printf 'use_xcode_27=%s\n' "$REQUEST_XCODE_27" >> "$GITHUB_OUTPUT"
 
   build-archive:
     needs: verify-apple-route
     if: github.event.repository.private == false
     name: RN signed iOS archive
-    # 호출자는 중앙이 지정한 두 GitHub-hosted 이미지 중 Xcode 27 경로만 선택할 수 있다.
-    runs-on: ${{ inputs.use_xcode_27 && 'xcode-27' || 'macos-26' }}
+    # 마켓 자격증명을 쓰는 job의 러너는 위 중앙 검사에서 결정한다.
+    runs-on: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     environment: app-store
 
@@ -186,7 +196,7 @@ jobs:
 
     steps:
       - name: Verify selected iOS SDK
-        if: ${{ inputs.use_xcode_27 }}
+        if: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -577,7 +587,7 @@ jobs:
             --github-output
 
       - name: Verify archived iOS SDK
-        if: ${{ inputs.use_xcode_27 }}
+        if: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}
         shell: bash
         run: |
           set -euo pipefail

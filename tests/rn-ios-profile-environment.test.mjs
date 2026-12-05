@@ -80,14 +80,14 @@ test('Xcode 27 opt-in uses a hosted image and checks both the SDK and the archiv
   const steps = archiveJob.steps;
   assert.equal(input.type, 'boolean');
   assert.equal(input.default, false);
-  assert.equal(archiveJob['runs-on'], "${{ inputs.use_xcode_27 && 'xcode-27' || 'macos-26' }}");
+  assert.equal(archiveJob['runs-on'], "${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' && 'xcode-27' || 'macos-26' }}");
   const preflight = steps.findIndex(item => item.name === 'Verify selected iOS SDK');
   const archive = steps.findIndex(item => item.name === 'Archive with Xcode');
   const readback = steps.findIndex(item => item.name === 'Verify archived iOS SDK');
   const upload = steps.findIndex(item => item.name === 'Export and upload to App Store Connect');
   assert.ok(preflight >= 0 && preflight < archive && archive < readback && readback < upload);
   for (const index of [preflight, readback]) {
-    assert.equal(steps[index].if, '${{ inputs.use_xcode_27 }}');
+    assert.equal(steps[index].if, "${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}");
   }
 });
 
@@ -109,6 +109,37 @@ test('archive SDK check accepts physical iOS 27+ only', () => {
         encoding: 'utf8',
       });
       assert.equal(result.status, expected, result.stdout + result.stderr);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test('the central route permits Xcode 27 only for the approved public app', () => {
+  const route = workflow.jobs['verify-apple-route'].steps[0];
+  const root = mkdtempSync(join(tmpdir(), 'rn-apple-route-'));
+  try {
+    for (const [repository, privateRepo, requested, expected] of [
+      ['seorilabs/crossword-puzzle', 'false', 'true', 0],
+      ['seorilabs/crossword-puzzle', 'true', 'true', 1],
+      ['seorilabs/another-app', 'false', 'true', 1],
+      ['another-org/another-app', 'false', 'false', 0],
+    ]) {
+      const output = join(root, 'github-output');
+      writeFileSync(output, '');
+      const result = spawnSync('bash', ['-c', route.run], {
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: output,
+          PRIVATE_REPOSITORY: privateRepo,
+          CALLER_REPOSITORY: repository,
+          REQUEST_XCODE_27: requested,
+        },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+      assert.equal(readFileSync(output, 'utf8'), expected === 0 ? 'use_xcode_27=' + requested + '\n' : '');
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
