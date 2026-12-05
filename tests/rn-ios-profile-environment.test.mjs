@@ -72,3 +72,76 @@ test('설치한 프로파일과 다른 caller 프로파일은 archive 전에 거
   assert.match(result.output, /프로파일과 설치된 프로파일이 다르다/u);
   assert.equal(result.archived, null);
 });
+
+
+test('Xcode 27 opt-in uses a hosted image and checks both the SDK and the archive', () => {
+  const input = workflow.on.workflow_call.inputs.use_xcode_27;
+  const archiveJob = workflow.jobs['build-archive'];
+  const steps = archiveJob.steps;
+  assert.equal(input.type, 'boolean');
+  assert.equal(input.default, false);
+  assert.equal(archiveJob['runs-on'], "${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' && 'xcode-27' || 'macos-26' }}");
+  const preflight = steps.findIndex(item => item.name === 'Verify selected iOS SDK');
+  const archive = steps.findIndex(item => item.name === 'Archive with Xcode');
+  const readback = steps.findIndex(item => item.name === 'Verify archived iOS SDK');
+  const upload = steps.findIndex(item => item.name === 'Export and upload to App Store Connect');
+  assert.ok(preflight >= 0 && preflight < archive && archive < readback && readback < upload);
+  for (const index of [preflight, readback]) {
+    assert.equal(steps[index].if, "${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}");
+  }
+});
+
+test('archive SDK check accepts physical iOS 27+ only', () => {
+  const step = workflow.jobs['build-archive'].steps.find(item => item.name === 'Verify archived iOS SDK');
+  assert.ok(step);
+  const root = mkdtempSync(join(tmpdir(), 'rn-archive-sdk-'));
+  try {
+    for (const [sdk, expected] of [
+      ['iphoneos27.2', 0],
+      ['iphoneos28.0', 0],
+      ['iphoneos26.5', 1],
+      ['iphonesimulator27.2', 1],
+      [undefined, 1],
+    ]) {
+      writeFileSync(join(root, 'archive-info.json'), JSON.stringify({ DTSDKName: sdk }));
+      const result = spawnSync('bash', ['-c', step.run], {
+        env: { ...process.env, RUNNER_TEMP: root },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test('the central route permits Xcode 27 only for the approved public app', () => {
+  const route = workflow.jobs['verify-apple-route'].steps[0];
+  const root = mkdtempSync(join(tmpdir(), 'rn-apple-route-'));
+  try {
+    for (const [repository, privateRepo, requested, expected] of [
+      ['seorilabs/crossword-puzzle', 'false', 'true', 0],
+      ['seorilabs/crossword-puzzle', 'true', 'true', 1],
+      ['seorilabs/another-app', 'false', 'true', 1],
+      ['another-org/another-app', 'false', 'false', 0],
+    ]) {
+      const output = join(root, 'github-output');
+      writeFileSync(output, '');
+      const result = spawnSync('bash', ['-c', route.run], {
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: output,
+          PRIVATE_REPOSITORY: privateRepo,
+          CALLER_REPOSITORY: repository,
+          REQUEST_XCODE_27: requested,
+        },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+      assert.equal(readFileSync(output, 'utf8'), expected === 0 ? 'use_xcode_27=' + requested + '\n' : '');
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

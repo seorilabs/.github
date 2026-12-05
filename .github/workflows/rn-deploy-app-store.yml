@@ -1,6 +1,6 @@
 # Seorilabs org 재사용 워크플로우: React Native 앱 App Store (xcarchive + .ipa 업로드)
 # 호출: uses: seorilabs/.github/.github/workflows/rn-deploy-app-store.yml@main
-# 러너: macos-26 고정. Xcode archive/서명/업로드는 macOS에서만 성립한다.
+# 공개 저장소의 App Store 빌드는 중앙이 허용한 GitHub-hosted macOS 러너를 사용한다.
 # 한 job으로 유지하는 이유: release binding과 archive digest가 job 경계를 넘으면
 # "검증한 그 archive만 올린다"가 artifact 전달 신뢰로 약해진다.
 # 버전 정본: GitHub 릴리즈 태그 vX.Y.Z 하나뿐이다(contracts/release-version-authority.yaml).
@@ -119,6 +119,11 @@ on:
         required: false
         default: ""
         type: string
+      use_xcode_27:
+        description: "승인된 앱을 Xcode 27 러너에서 빌드하고 iOS 27 SDK 이상인지 확인한다."
+        required: false
+        type: boolean
+        default: false
       timeout_minutes:
         required: false
         default: 60
@@ -148,24 +153,34 @@ jobs:
   verify-apple-route:
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || 'seorilabs-x64' }}
     timeout-minutes: 2
+    outputs:
+      use_xcode_27: ${{ steps.route.outputs.use_xcode_27 }}
     steps:
       - name: Require the matching Apple executor
+        id: route
         shell: bash
         env:
           PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+          REQUEST_XCODE_27: ${{ inputs.use_xcode_27 }}
         run: |
           set -euo pipefail
           if [ "$PRIVATE_REPOSITORY" = "true" ]; then
             echo "private Apple archive·upload는 Xcode Cloud 경로가 필요합니다." >&2
             exit 1
           fi
+          if [[ "$REQUEST_XCODE_27" == true && "$CALLER_REPOSITORY" != seorilabs/crossword-puzzle ]]; then
+            echo "::error::Xcode 27 runner is not enabled for this repository."
+            exit 1
+          fi
+          printf 'use_xcode_27=%s\n' "$REQUEST_XCODE_27" >> "$GITHUB_OUTPUT"
 
   build-archive:
     needs: verify-apple-route
     if: github.event.repository.private == false
     name: RN signed iOS archive
-    # 마켓 자격증명을 쓰는 job은 caller가 러너를 고를 수 없다. GitHub-hosted macOS로 고정한다.
-    runs-on: macos-26
+    # 마켓 자격증명을 쓰는 job의 러너는 위 중앙 검사에서 결정한다.
+    runs-on: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     environment: app-store
 
@@ -180,6 +195,19 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
 
     steps:
+      - name: Verify selected iOS SDK
+        if: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          if [[ ! "$sdk" =~ ^[0-9]+(\.[0-9]+)+$ || "${sdk%%.*}" -lt 27 ]]; then
+            echo "::error::Expected iOS SDK 27 or later on the Xcode 27 runner. Found: $sdk"
+            exit 1
+          fi
+          echo "Selected iOS SDK: $sdk"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -557,6 +585,23 @@ jobs:
             --metadata "$RUNNER_TEMP/archive-info.json" \
             --receipt "$RUNNER_TEMP/release-artifact-receipt.txt" \
             --github-output
+
+      - name: Verify archived iOS SDK
+        if: ${{ needs.verify-apple-route.outputs.use_xcode_27 == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - "$RUNNER_TEMP/archive-info.json" <<'NODE'
+          import { readFileSync } from 'node:fs';
+
+          const { DTSDKName } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          const version = /^iphoneos(\d+)(?:\.\d+)+$/u.exec(DTSDKName ?? '');
+          if (!version || Number(version[1]) < 27) {
+            console.error('Archive must use iOS SDK 27 or later. Found:', DTSDKName ?? 'missing');
+            process.exit(1);
+          }
+          console.log('Archived iOS SDK:', DTSDKName);
+          NODE
 
       - name: Verify bundle identifier
         if: ${{ inputs.bundle_id != '' }}
