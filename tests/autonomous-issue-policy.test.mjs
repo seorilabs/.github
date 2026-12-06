@@ -32,6 +32,7 @@ const ENABLED = [
   "seorilabs/spiritgate-defenders",
   "seorilabs/babycare",
   "seorilabs/keeum",
+  "seorilabs/malang",
 ];
 const EXCLUDED = [
   // 2026-09-05 GitHub archive 완료. 쓰기가 불가능해 자율 처리 대상에서 제외한다.
@@ -263,7 +264,7 @@ test("등록 변경은 기존 처리 일정과 직렬 drain을 보존한다", ()
   });
 });
 
-test("22개 제품은 양쪽 ENABLED이고 6개 제외 제품은 양쪽 EXCLUDED다", () => {
+test("등록 및 처리 대상과 제외 목록이 승인된 저장소와 일치한다", () => {
   assert.deepEqual(
     policy.repositories
       .filter(({ registration, processing }) =>
