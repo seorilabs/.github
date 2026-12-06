@@ -33,6 +33,7 @@ const ENABLED = [
   "seorilabs/babycare",
   "seorilabs/keeum",
   "seorilabs/malang",
+  "seorilabs/bloomhand",
 ];
 const EXCLUDED = [
   // 2026-09-05 GitHub archive 완료. 쓰기가 불가능해 자율 처리 대상에서 제외한다.
