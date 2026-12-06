@@ -221,6 +221,9 @@ repositories:
   - repository: seorilabs/malang
     registration: ENABLED
     processing: ENABLED
+  - repository: seorilabs/bloomhand
+    registration: ENABLED
+    processing: ENABLED
   - repository: seorilabs/happy-farm
     registration: EXCLUDED
     processing: EXCLUDED
