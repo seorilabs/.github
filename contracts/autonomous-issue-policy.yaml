@@ -224,6 +224,9 @@ repositories:
   - repository: seorilabs/bloomhand
     registration: ENABLED
     processing: ENABLED
+  - repository: seorilabs/vernhald
+    registration: ENABLED
+    processing: ENABLED
   - repository: seorilabs/happy-farm
     registration: EXCLUDED
     processing: EXCLUDED
