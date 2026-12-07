@@ -34,13 +34,43 @@ for (const [name, build, deploy] of entries) {
 }
 test('Pages does not turn a push to main into an automatic production build/deploy', () => {
   const workflow = read('godot-pages');
-  assert.match(workflow.jobs.build.if, /workflow_dispatch/u);
-  assert.match(workflow.jobs.build.if, /refs\/tags\//u);
-  assert.equal(workflow.jobs.deploy.needs, 'build');
-  for (const [job, phase] of [['build', 'before-build'], ['deploy', 'before-deploy']]) assert.ok(workflow.jobs[job].steps.some(step => step.name === `Verify Editor E2E ${phase}`));
+  for (const job of ['verify-before-build', 'build']) {
+    assert.match(workflow.jobs[job].if, /workflow_dispatch/u);
+    assert.match(workflow.jobs[job].if, /refs\/tags\//u);
+  }
+  // 빌드는 빌드 직전 근거가, 배포는 같은 후보의 배포 직전 근거가 통과한 뒤에만 돈다.
+  assert.equal(workflow.jobs.build.needs, 'verify-before-build');
+  assert.equal(workflow.jobs['verify-before-deploy'].needs, 'build');
+  assert.deepEqual(workflow.jobs.deploy.needs, ['build', 'verify-before-deploy']);
+  for (const [job, phase] of [['verify-before-build', 'before-build'], ['verify-before-deploy', 'before-deploy']]) {
+    const gate = workflow.jobs[job].steps.find(step => step.name === `Verify Editor E2E ${phase}`);
+    assert.ok(gate, `${job} ${phase}`);
+    assert.equal(gate.if, undefined); assert.equal(gate['continue-on-error'], undefined);
+    assert.match(gate.run, /--sha "\$\(git rev-parse HEAD\)"/u);
+    assert.match(gate.run, new RegExp(`--phase ${phase}`, 'u'));
+  }
   assert.equal(workflow.jobs.build.outputs?.editor_e2e_completed_at, undefined);
-  const deployGate = workflow.jobs.deploy.steps.find(step => step.name === 'Verify Editor E2E before-deploy');
+  const deployGate = workflow.jobs['verify-before-deploy'].steps.find(step => step.name === 'Verify Editor E2E before-deploy');
   assert.doesNotMatch(deployGate.run, /--after/u);
+});
+test('Pages uses caller contents: write only in evidence jobs and keeps build/deploy read-only', () => {
+  const workflow = read('godot-pages');
+  // 최상위 선언이 있으면 caller가 준 contents: write가 read로 낮아져 draft 근거 보관함이 보이지 않는다.
+  assert.equal(workflow.permissions, undefined);
+  const ownerRoutedRunner = "${{ github.repository_owner == 'seorilabs' && github.event.repository.visibility == 'private' && 'seorilabs-x64' || 'ubuntu-latest' }}";
+  for (const name of ['verify-before-build', 'verify-before-deploy']) {
+    const job = workflow.jobs[name];
+    // 쓰기 권한을 물려받을 수 있는 job은 caller가 러너를 고르지 못하고 후보 코드를 실행하지 않는다.
+    assert.equal(job['runs-on'], ownerRoutedRunner, name);
+    assert.equal(job.permissions, undefined, name);
+    const candidate = job.steps.find(step => /^actions\/checkout@/u.test(step.uses ?? '') && step.with?.repository === undefined);
+    assert.equal(candidate.with['persist-credentials'], false, name);
+    for (const step of job.steps.filter(step => step.run)) assert.match(step.run, /\.seorilabs-release-authority/u, `${name}: ${step.name}`);
+  }
+  // 후보 코드를 실행하는 빌드 job은 OIDC 토큰을 받지 못해 배포 직전 검증을 건너뛰고 배포할 수 없다.
+  assert.deepEqual(workflow.jobs.build.permissions, { contents: 'read', pages: 'read' });
+  assert.deepEqual(workflow.jobs.deploy.permissions, { pages: 'write', 'id-token': 'write' });
+  assert.equal(workflow.jobs.deploy.steps.some(step => step.run), false);
 });
 test('private Apple requests fail before allocating the public macOS archive', () => {
   for (const name of ['rn-deploy-app-store', 'godot-deploy-app-store']) {

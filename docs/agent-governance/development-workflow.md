@@ -279,7 +279,7 @@ node scripts/release/verify-development-evidence.mjs \
   --target app-store --phase before-release
 ```
 
-중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
+중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. draft 목록은 push 권한 토큰에만 보이므로, 태그 없이 웹을 배포하는 Pages 호출부는 `contents: write`를 준다. 중앙 `godot-pages.yml`은 그 권한을 근거 확인 job에서만 쓴다. 이 job은 러너를 중앙이 정하고 후보 코드를 실행하지 않으며, 빌드·배포 job은 읽기 권한으로 낮춘다. 태그 실행은 `contents: read`로 충분하다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
 
 검증기는 구조·후보 일치·계획 승인·하한·실행 범위·실행자 독립성·시간 순서·출시 범위를 확인한다. 주요 오류 코드는 다음과 같다.
 
