@@ -67,7 +67,8 @@ test('Pages uses caller contents: write only in evidence jobs and keeps build/de
     assert.equal(candidate.with['persist-credentials'], false, name);
     for (const step of job.steps.filter(step => step.run)) assert.match(step.run, /\.seorilabs-release-authority/u, `${name}: ${step.name}`);
   }
-  assert.deepEqual(workflow.jobs.build.permissions, { contents: 'read', pages: 'write', 'id-token': 'write' });
+  // 후보 코드를 실행하는 빌드 job은 OIDC 토큰을 받지 못해 배포 직전 검증을 건너뛰고 배포할 수 없다.
+  assert.deepEqual(workflow.jobs.build.permissions, { contents: 'read', pages: 'read' });
   assert.deepEqual(workflow.jobs.deploy.permissions, { pages: 'write', 'id-token': 'write' });
   assert.equal(workflow.jobs.deploy.steps.some(step => step.run), false);
 });

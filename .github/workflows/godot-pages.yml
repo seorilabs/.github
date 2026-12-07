@@ -86,10 +86,11 @@ jobs:
     runs-on: ${{ (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-latest') || 'seorilabs-x64' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     # 후보의 스크립트를 실행하는 job이라 caller가 쓰기 권한을 주어도 읽기로 낮춘다.
+    # Configure Pages는 enablement 없이 사이트 조회만 하고, 산출물 업로드는 Actions 실행 토큰을 쓴다.
+    # OIDC 토큰(id-token)은 배포 job에만 준다. 여기서 주면 후보 코드가 배포 직전 검증 없이 배포할 수 있다.
     permissions:
       contents: read
-      pages: write
-      id-token: write
+      pages: read
     env:
       GODOT_VERSION: ${{ inputs.godot_version }}
       GODOT_STATUS: ${{ inputs.godot_status }}
