@@ -1,6 +1,10 @@
 # Seorilabs org 재사용 워크플로우: Godot Web export → GitHub Pages 배포
 # 호출: uses: seorilabs/.github/.github/workflows/godot-pages.yml@main
-# 러너: ARC(private) 우선. caller가 public repo면 runs_on='ubuntu-latest' 전달.
+# 러너: 빌드·배포는 ARC(private) 우선. caller가 public repo면 runs_on='ubuntu-latest' 전달.
+# 권한: caller가 준 권한을 물려받는다. 태그 없는 dispatch는 개발 근거를 draft Release
+#   'development-evidence'에서 읽는데, draft 목록은 push 권한 토큰에만 보이므로 caller가
+#   contents: write를 준다. 그 권한은 중앙 코드만 실행하는 근거 확인 job에서만 쓰고,
+#   후보 코드를 실행하는 빌드 job과 배포 job은 job 단위로 낮춘다. 태그 실행은 contents: read로 충분하다.
 name: Godot Pages (reusable)
 
 on:
@@ -29,17 +33,63 @@ on:
         default: 30
         type: number
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# 최상위 permissions를 선언하지 않는다. 선언하면 caller가 준 contents: write가 read로 낮아져
+# draft 근거 보관함을 찾지 못한다. 각 job이 필요한 만큼 직접 정한다.
 
 jobs:
+  verify-before-build:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    name: Verify Editor E2E before-build
+    # caller의 contents: write를 물려받을 수 있는 job이다. 러너는 caller가 아니라 중앙이 정하고,
+    # 후보 checkout은 커밋 확인에만 쓰며 후보 코드를 실행하지 않는다.
+    runs-on: ${{ github.repository_owner == 'seorilabs' && github.event.repository.visibility == 'private' && 'seorilabs-x64' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node for development evidence
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.16.0
+          check-latest: false
+
+      - name: Checkout development authority
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: seorilabs/.github
+          ref: main
+          path: .seorilabs-release-authority
+          persist-credentials: false
+
+      - name: Install development verifier
+        shell: bash
+        run: npm ci --prefix .seorilabs-release-authority --ignore-scripts --no-audit
+
+      - name: Verify Editor E2E before-build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'development-evidence' }}
+        run: |
+          set -euo pipefail
+          node .seorilabs-release-authority/scripts/release/verify-development-evidence.mjs \
+            --repo "$GITHUB_REPOSITORY" --tag "$EVIDENCE_TAG" --sha "$(git rev-parse HEAD)" \
+            --target web --phase before-build
+
   build:
+    needs: verify-before-build
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     name: Build Godot Web
     runs-on: ${{ (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-latest') || 'seorilabs-x64' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    # 후보의 스크립트를 실행하는 job이라 caller가 쓰기 권한을 주어도 읽기로 낮춘다.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     env:
       GODOT_VERSION: ${{ inputs.godot_version }}
       GODOT_STATUS: ${{ inputs.godot_status }}
@@ -63,36 +113,6 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node for development evidence
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24.16.0
-          check-latest: false
-
-      - name: Checkout development authority
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: seorilabs/.github
-          ref: main
-          path: .seorilabs-release-authority
-          persist-credentials: false
-
-      - name: Install development verifier
-        shell: bash
-        run: npm ci --prefix .seorilabs-release-authority --ignore-scripts --no-audit
-
-      - name: Verify Editor E2E before-build
-        id: editor_before_build
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVIDENCE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'development-evidence' }}
-        run: |
-          set -euo pipefail
-          node .seorilabs-release-authority/scripts/release/verify-development-evidence.mjs \
-            --repo "$GITHUB_REPOSITORY" --tag "$EVIDENCE_TAG" --sha "$(git rev-parse HEAD)" \
-            --target web --phase before-build
 
       - name: Ensure fontconfig runtime
         shell: bash
@@ -169,14 +189,12 @@ jobs:
         with:
           path: ${{ inputs.pages_dir }}
 
-  deploy:
-    name: Deploy GitHub Pages
+  verify-before-deploy:
     needs: build
-    runs-on: ${{ (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-latest') || 'seorilabs-x64' }}
+    name: Verify Editor E2E before-deploy
+    # verify-before-build와 같은 이유로 러너를 중앙이 정하고 후보 코드를 실행하지 않는다.
+    runs-on: ${{ github.repository_owner == 'seorilabs' && github.event.repository.visibility == 'private' && 'seorilabs-x64' || 'ubuntu-latest' }}
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -202,7 +220,6 @@ jobs:
         run: npm ci --prefix .seorilabs-release-authority --ignore-scripts --no-audit
 
       - name: Verify Editor E2E before-deploy
-        id: editor_before_deploy
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -213,6 +230,18 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --tag "$EVIDENCE_TAG" --sha "$(git rev-parse HEAD)" \
             --target web --phase before-deploy
 
+  deploy:
+    name: Deploy GitHub Pages
+    needs: [build, verify-before-deploy]
+    runs-on: ${{ (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-latest') || 'seorilabs-x64' }}
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy Pages
         id: deployment
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
