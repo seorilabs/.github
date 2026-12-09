@@ -192,6 +192,12 @@ v2의 선택 `invalidInitialReviewHistory`는 SHA와 계획 및 실행 시각을
 
 다른 후보, 태그, 자료, 오류와 만료는 허용하지 않는다. 빌드와 테스트 업로드에만 적용하며 before-release와 공개 배포인 web 및 service의 before-deploy는 거절한다. 기존 실패와 당시 실제 범위를 고쳐 쓰지 않으며 CI, 실행자, 최종 회차, 플랫폼과 출시 검사는 유지한다. Google Play before-deploy 예외는 [승인된 내부 업로드 설계](../design/2026-10-19-lizard-190-internal-upload-scope/design.md)에 따라 실제 트랙 internal과 작업 upload만 허용한다. 두 관측값이 없거나 승격이면 원래 실패를 유지한다. 새 생략 flag는 없다. [중앙 grant](../../contracts/historical-review-coverage/lizard-tycoon-1.9.0.json)는 현재 CI의 168시간 기한 이내에서만 유효하고 만료 후 제거 대상이다. 일반 제품과 v1의 검증 동작은 바뀌지 않는다.
 
+### 장난감 포장소 Android 빌드 한정 승인
+
+사용자는 후보 `04a9d3776d56fd11d6d93025f09b233b9ded2ed3`의 서명 AAB 생성을 승인했다. 이전 후보의 2회차 종료 뒤에 3~5회 승인을 받았고 4회차 계획보다 앞섰지만, 후보 교체 뒤 4회차를 이력으로 읽으면 최초 3회 종료에 대한 시각 기준이 달라져 `EXTRA_ROUND_APPROVAL_REQUIRED`가 발생한다. 원래 승인 시각과 4회차 실패, 현재 후보의 5~7회 통과를 모두 보존한다. [출시 승인 기록](https://github.com/seoleeapps/parcel-shift/issues/1)
+
+빌드 전 검증을 먼저 실행한다. `v1.0.0` Android 근거의 등록 해시가 일치하고 승인 시점 오류만 남으면, 4회차의 당시 후보에서 사전 승인 시각과 한도를 대조해 `human_exception`으로 기록한다. 원래 검증 결과와 나머지 검사 조건을 유지한다. 업로드와 공개에는 정상 검증이 필요하다. [Android 빌드 승인](../../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json)은 2026-12-10 14:31:48 UTC에 만료된다.
+
 ## 실행과 단계별 검사
 
 UI와 서비스 기능을 함께 바꾼 후보는 근거의 `productKind: "mixed"`와 기능 목록의 `runtimeKind: "service"`를 사용한다. mixed에서 runtimeKind를 생략한 기능은 ui다. 두 종류의 기능과 실제 실행을 모두 요구하며 service-runtime은 service 기능만, 브라우저와 Editor 등 UI 실행은 ui 기능만 충족한다. 후보, 독립성, 하한과 기한은 그대로 검사한다. UI 개편의 독립 3회는 UI 기능 전체를 다루며 서비스 실행으로 대신할 수 없다. 서비스 기능도 별도 실제 실행이 필요하다. 기존 ui/service 근거의 의미는 바뀌지 않는다.

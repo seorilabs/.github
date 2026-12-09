@@ -7,6 +7,30 @@ const grants = (policy.historicalReviewCoverage?.grantRegistry ?? [])
 const maxAge = policy.runs.maxAgeHours * 60 * 60 * 1000;
 const digest = document => createHash('sha256').update(JSON.stringify(document)).digest('hex');
 
+function hasEarlierCandidateApproval(document, context, grant) {
+  if (context.target !== 'google-play' || context.phase !== 'before-build' || !context.tag
+    || grant.errors.length !== 1 || grant.errors[0] !== 'EXTRA_ROUND_APPROVAL_REQUIRED') return false;
+
+  const history = document.reviewHistoryRecovery?.completedRounds ?? [];
+  const affected = history.find(({ round }) => round.number === grant.priorCandidateApprovalRound)?.round;
+  const third = history.find(({ round }) => round.number === 3)?.round;
+  if (!affected || affected.number <= 3 || !third || affected.sourceSha !== third.sourceSha) return false;
+  const previous = history.findLast(({ round }) => round.number < third.number
+    && round.sourceSha !== third.sourceSha)?.round;
+  if (!previous) return false;
+
+  const previousEnd = Date.parse(previous.completedAt);
+  const thirdEnd = Date.parse(third.completedAt);
+  const planned = Date.parse(affected.plannedAt);
+  const approvals = document.additionalIterationApprovals ?? [document.additionalIterationApproval].filter(Boolean);
+  // The historical round was approved under its own candidate before the global third round ended.
+  return approvals.some(approval => {
+    const approved = Date.parse(approval.approvedAt);
+    return approval.approverKind === 'human' && approval.maxRound >= affected.number
+      && previousEnd <= approved && approved < thirdEnd && approved <= planned;
+  });
+}
+
 // 중앙에서 검토한 원본에만 적용한다. 런타임 CLI/환경변수로 grant를 추가하지 않는다.
 export function applyHistoricalReviewCoverage(document, context, original, registry = grants) {
   if (context.phase === 'before-release'
@@ -32,14 +56,16 @@ export function applyHistoricalReviewCoverage(document, context, original, regis
       || !(end > start && end - start <= maxAge)) return false;
     if (!Array.isArray(grant.errors) || new Set(grant.errors).size !== grant.errors.length
       || grant.errors.length !== original.errors.length || !original.errors.every(error => grant.errors.includes(error))) return false;
-    const historical = grant.errors.every(error => {
-      const match = /^FEATURE_COVERAGE (functional|ux)-([1-9][0-9]*)$/u.exec(error);
-      if (!match || Number(match[2]) >= latest.number) return false;
-      const round = document.reviewRounds.find(round => round.number === Number(match[2]));
-      const aspect = round?.[match[1]];
-      return aspect && aspect.status !== 'passed' && typeof aspect.resolutionEvidence === 'string'
-        && aspect.resolutionEvidence.trim().length > 0;
-    });
+    const historical = grant.priorCandidateApprovalRound !== undefined
+      ? hasEarlierCandidateApproval(document, context, grant)
+      : grant.errors.every(error => {
+        const match = /^FEATURE_COVERAGE (functional|ux)-([1-9][0-9]*)$/u.exec(error);
+        if (!match || Number(match[2]) >= latest.number) return false;
+        const round = document.reviewRounds.find(round => round.number === Number(match[2]));
+        const aspect = round?.[match[1]];
+        return aspect && aspect.status !== 'passed' && typeof aspect.resolutionEvidence === 'string'
+          && aspect.resolutionEvidence.trim().length > 0;
+      });
     return historical && /^[a-f0-9]{64}$/u.test(grant.evidenceHashes?.[context.target] ?? '')
       && digest(document) === grant.evidenceHashes[context.target];
   });
