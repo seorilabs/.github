@@ -213,6 +213,7 @@ historicalReviewCoverage:
   scope: reviewed-exact-candidate-and-evidence-only
   grantRegistry:
     - contracts/historical-review-coverage/lizard-tycoon-1.9.0.json
+    - contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json
 autonomousImplementation:
   approvedDesignRequired: true
   missingApproval: draft-design-and-continue-next-unattempted

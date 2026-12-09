@@ -165,9 +165,11 @@ test('normal successful evidence is unchanged and a pre-tag file check remains p
   assert.equal(apply(preflight).decisionStatus, 'human_exception');
 });
 
-test('the checked-in grant is limited to the approved candidate and three actual evidence hashes', () => {
-  assert.deepEqual(policy.historicalReviewCoverage.grantRegistry,
-    ['contracts/historical-review-coverage/lizard-tycoon-1.9.0.json']);
+test('the Lizard Tycoon grant is limited to the approved candidate and three actual evidence hashes', () => {
+  assert.deepEqual(policy.historicalReviewCoverage.grantRegistry, [
+    'contracts/historical-review-coverage/lizard-tycoon-1.9.0.json',
+    'contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json',
+  ]);
   const grant = JSON.parse(readFileSync(new URL('../contracts/historical-review-coverage/lizard-tycoon-1.9.0.json', import.meta.url)));
   assert.equal(grant.repository, 'seorilabs/lizard-tycoon');
   assert.equal(grant.sourceSha, '055aae4422610e279417f3f3a7d2b9007cb1754d');
@@ -181,4 +183,101 @@ test('the checked-in grant is limited to the approved candidate and three actual
   assert.ok(Date.parse(grant.expiresAt) - Date.parse(grant.approvedAt) <= 168 * 3600000);
   assert.equal(grant.expiresAt, '2026-10-26T03:59:05Z');
   assert.match(grant.approvalEvidence, /^https:\/\/github\.com\/seorilabs\/lizard-tycoon\/issues\/805#issuecomment-/u);
+});
+
+function priorCandidateFixture() {
+  const f = fixture();
+  const { document, context, original, grant } = f;
+  const lastPriorCandidate = {
+    number: 2, sourceSha: 'b'.repeat(40), completedAt: '2026-10-19T06:00:00Z',
+  };
+  const originalThird = {
+    number: 3, sourceSha: 'c'.repeat(40), completedAt: '2026-10-19T06:20:00Z',
+  };
+  const pastRound = {
+    number: 4, sourceSha: originalThird.sourceSha, plannedAt: '2026-10-19T06:21:00Z',
+  };
+  document.reviewHistoryRecovery = {
+    completedRounds: [lastPriorCandidate, originalThird, pastRound].map(round => ({ round })),
+  };
+  document.additionalIterationApprovals = [{
+    approverKind: 'human', maxRound: 5, approvedAt: '2026-10-19T06:10:00Z',
+  }];
+  context.tag = 'v1.0.0';
+  original.errors = ['EXTRA_ROUND_APPROVAL_REQUIRED'];
+  Object.assign(grant, {
+    priorCandidateApprovalRound: 4, phases: ['before-build'], tags: ['v1.0.0'],
+    errors: [...original.errors], evidenceHashes: { 'google-play': hash(document) },
+  });
+  return f;
+}
+
+test('approved prior-candidate review timing permits exact Android artifact generation only', () => {
+  const f = priorCandidateFixture();
+  const before = structuredClone(f);
+  const result = apply(f);
+  assert.equal(result.decisionStatus, 'human_exception');
+  assert.deepEqual(result.originalVerdict, f.original);
+  assert.deepEqual(f, before);
+});
+
+for (const [name, mutate] of [
+  ['missing tag', f => { delete f.context.tag; }],
+  ['other tag', f => { f.context.tag = 'v1.0.1'; }],
+  ['before-deploy', f => {
+    Object.assign(f.context, { phase: 'before-deploy', playTrack: 'internal', playOperation: 'upload' });
+    f.grant.phases.push('before-deploy');
+  }],
+  ['before-release', f => { f.context.phase = 'before-release'; }],
+  ['App Store', f => { f.context.target = f.document.target = 'app-store'; }],
+  ['stale grant', f => { f.context.now = f.grant.expiresAt; }],
+  ['additional errors', f => { f.original.errors.push('CI_RUN_UNVERIFIED ci'); }],
+  ['uncovered history', f => { f.grant.priorCandidateApprovalRound = 5; }],
+  ['approval before previous candidate completed', f => {
+    f.document.additionalIterationApprovals[0].approvedAt = '2026-10-19T05:59:59Z';
+  }],
+  ['approval after fourth round planned', f => {
+    f.document.additionalIterationApprovals[0].approvedAt = '2026-10-19T06:22:00Z';
+  }],
+  ['approval capped at round three', f => { f.document.additionalIterationApprovals[0].maxRound = 3; }],
+  ['approval by agent', f => { f.document.additionalIterationApprovals[0].approverKind = 'agent'; }],
+  ['missing immediately preceding candidate round', f => {
+    f.document.reviewHistoryRecovery.completedRounds.shift();
+  }],
+  ['affected round was on a different candidate than the cutoff round', f => {
+    f.document.reviewHistoryRecovery.completedRounds.at(-1).round.sourceSha = 'd'.repeat(40);
+  }],
+  ['no prior candidate change', f => {
+    const [earlier, , affected] = f.document.reviewHistoryRecovery.completedRounds;
+    earlier.round.sourceSha = affected.round.sourceSha;
+  }],
+]) {
+  test(`prior-candidate approval leaves the original failure for ${name}`, () => {
+    const f = priorCandidateFixture();
+    mutate(f);
+    f.grant.evidenceHashes = { [f.context.target]: hash(f.document) };
+    assert.strictEqual(apply(f), f.original);
+  });
+}
+
+test('a changed approval document cannot use the previously reviewed grant digest', () => {
+  const f = priorCandidateFixture();
+  f.document.additionalIterationApprovals[0].approvedAt = '2026-10-19T06:11:00Z';
+  assert.strictEqual(apply(f), f.original);
+});
+
+
+test('the Toybox Dispatch grant cannot authorize actions beyond a single Android build candidate', () => {
+  const grant = JSON.parse(readFileSync(new URL('../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json', import.meta.url)));
+  assert.equal(grant.repository, 'seoleeapps/parcel-shift');
+  assert.equal(grant.sourceSha, '04a9d3776d56fd11d6d93025f09b233b9ded2ed3');
+  assert.equal(grant.latestRound, 7);
+  assert.equal(grant.priorCandidateApprovalRound, 4);
+  assert.deepEqual(grant.errors, ['EXTRA_ROUND_APPROVAL_REQUIRED']);
+  assert.deepEqual(grant.tags, ['v1.0.0']);
+  assert.deepEqual(grant.phases, ['before-build']);
+  assert.deepEqual(Object.keys(grant.evidenceHashes), ['google-play']);
+  assert.match(grant.evidenceHashes['google-play'], /^[a-f0-9]{64}$/u);
+  assert.equal(grant.googlePlayUpload, undefined);
+  assert.equal(Date.parse(grant.expiresAt) - Date.parse(grant.approvedAt), 24 * 3600000);
 });

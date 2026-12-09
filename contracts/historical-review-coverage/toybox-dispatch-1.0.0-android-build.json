@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "toybox-dispatch-1.0.0-android-build",
+  "repository": "seoleeapps/parcel-shift",
+  "sourceSha": "04a9d3776d56fd11d6d93025f09b233b9ded2ed3",
+  "version": "1.0.0",
+  "tags": ["v1.0.0"],
+  "phases": ["before-build"],
+  "latestRound": 7,
+  "priorCandidateApprovalRound": 4,
+  "approvedAt": "2026-12-09T14:31:48Z",
+  "expiresAt": "2026-12-10T14:31:48Z",
+  "approvalEvidence": "https://github.com/seoleeapps/parcel-shift/issues/1",
+  "approvalSource": "user-conversation",
+  "errors": ["EXTRA_ROUND_APPROVAL_REQUIRED"],
+  "evidenceHashes": {
+    "google-play": "3c675f58653b00a44ec90172c77df5fef16820e2317ed2f016f5facc37ebb94c"
+  },
+  "rawEvidenceHashes": {
+    "google-play": "ccd2cbcfae8fea4d91a5c56e6c78a2c4f179ce767408bab6342b6572689fdbd7"
+  },
+  "digestEncoding": "sha256-json-stringify-utf8",
+  "originalVerdict": "preserve",
+  "removal": "after-expiry-or-completion-of-this-candidate"
+}
