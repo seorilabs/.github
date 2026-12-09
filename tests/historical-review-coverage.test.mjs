@@ -241,6 +241,12 @@ for (const [name, mutate] of [
   }],
   ['approval capped at round three', f => { f.document.additionalIterationApprovals[0].maxRound = 3; }],
   ['approval by agent', f => { f.document.additionalIterationApprovals[0].approverKind = 'agent'; }],
+  ['missing immediately preceding candidate round', f => {
+    f.document.reviewHistoryRecovery.completedRounds.shift();
+  }],
+  ['affected round was on a different candidate than the cutoff round', f => {
+    f.document.reviewHistoryRecovery.completedRounds.at(-1).round.sourceSha = 'd'.repeat(40);
+  }],
   ['no prior candidate change', f => {
     const [earlier, , affected] = f.document.reviewHistoryRecovery.completedRounds;
     earlier.round.sourceSha = affected.round.sourceSha;

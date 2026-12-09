@@ -13,21 +13,21 @@ function hasEarlierCandidateApproval(document, context, grant) {
 
   const history = document.reviewHistoryRecovery?.completedRounds ?? [];
   const affected = history.find(({ round }) => round.number === grant.priorCandidateApprovalRound)?.round;
-  const third = history.find(({ round }) => round.number === 3)?.round;
-  if (!affected || affected.number <= 3 || !third || affected.sourceSha !== third.sourceSha) return false;
-  const previous = history.findLast(({ round }) => round.number < third.number
-    && round.sourceSha !== third.sourceSha)?.round;
-  if (!previous) return false;
+  const requiredRounds = policy.redesignReview.rounds;
+  const cutoff = history.find(({ round }) => round.number === requiredRounds)?.round;
+  if (!affected || affected.number <= requiredRounds || !cutoff || affected.sourceSha !== cutoff.sourceSha) return false;
+  const previous = history.find(({ round }) => round.number === requiredRounds - 1)?.round;
+  if (!previous || previous.sourceSha === cutoff.sourceSha) return false;
 
   const previousEnd = Date.parse(previous.completedAt);
-  const thirdEnd = Date.parse(third.completedAt);
+  const cutoffEnd = Date.parse(cutoff.completedAt);
   const planned = Date.parse(affected.plannedAt);
   const approvals = document.additionalIterationApprovals ?? [document.additionalIterationApproval].filter(Boolean);
   // The historical round was approved under its own candidate before the global third round ended.
   return approvals.some(approval => {
     const approved = Date.parse(approval.approvedAt);
     return approval.approverKind === 'human' && approval.maxRound >= affected.number
-      && previousEnd <= approved && approved < thirdEnd && approved <= planned;
+      && previousEnd <= approved && approved < cutoffEnd && approved <= planned;
   });
 }
 

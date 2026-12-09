@@ -196,7 +196,7 @@ v2의 선택 `invalidInitialReviewHistory`는 SHA와 계획 및 실행 시각을
 
 사용자는 후보 `04a9d3776d56fd11d6d93025f09b233b9ded2ed3`의 서명 AAB 생성을 승인했다. 이전 후보의 2회차 종료 뒤에 3~5회 승인을 받았고 4회차 계획보다 앞섰지만, 후보 교체 뒤 4회차를 이력으로 읽으면 최초 3회 종료에 대한 시각 기준이 달라져 `EXTRA_ROUND_APPROVAL_REQUIRED`가 발생한다. 원래 승인 시각과 4회차 실패, 현재 후보의 5~7회 통과를 모두 보존한다. [출시 승인 기록](https://github.com/seoleeapps/parcel-shift/issues/1)
 
-빌드 전 검증을 먼저 실행한다. `v1.0.0` Android 근거의 등록 해시가 일치하고 승인 시점 오류만 남으면, 4회차의 당시 후보에서 사전 승인 시각과 한도를 대조해 `human_exception`으로 기록한다. 원래 검증 결과와 나머지 검사 조건을 유지한다. 업로드와 공개에는 정상 검증이 필요하다. [Android 빌드 승인](../../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json)은 2026-12-10 14:31:48 UTC에 만료된다.
+빌드 전 검증을 먼저 실행한다. `v1.0.0` Android 근거의 등록 해시가 일치하고 승인 시점 오류만 남으면, 3·4회차가 같은 후보였는지 확인하고 다른 후보에서 완료한 직전 회차 종료 이후의 승인 시각과 한도를 대조해 `human_exception`으로 기록한다. 원래 검증 결과와 나머지 검사 조건을 유지한다. 업로드와 공개에는 정상 검증이 필요하다. [Android 빌드 승인](../../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json)은 2026-12-10 14:31:48 UTC에 만료된다.
 
 ## 실행과 단계별 검사
 
