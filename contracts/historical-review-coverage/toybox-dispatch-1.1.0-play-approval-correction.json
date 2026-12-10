@@ -1,0 +1,16 @@
+{
+  "id": "toybox-dispatch-1.1.0-play-approval-correction",
+  "repository": "seoleeapps/parcel-shift",
+  "target": "google-play",
+  "tag": "v1.1.0",
+  "sourceSha": "381365c3fbbb36d4285cd01cfd7db11b6670125b",
+  "releaseDesign": "2026-12-10-toybox-google-play",
+  "approvalEvidence": "https://github.com/seoleeapps/parcel-shift/pull/9",
+  "approvedAt": "2026-12-10T02:00:50Z",
+  "expiresAt": "2026-12-17T02:00:50Z",
+  "historicalRound": 4,
+  "approvalMaxRound": 5,
+  "currentRounds": [8, 9, 10],
+  "historyDigest": "d35965dc77c7d060b9349b7ab3cb79501fc317abec46b5f484050e690f0f21a5",
+  "originalVerdict": "EXTRA_ROUND_APPROVAL_REQUIRED"
+}

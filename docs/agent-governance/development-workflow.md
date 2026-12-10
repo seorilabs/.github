@@ -198,6 +198,14 @@ v2의 선택 `invalidInitialReviewHistory`는 SHA와 계획 및 실행 시각을
 
 빌드 전 검증을 먼저 실행한다. `v1.0.0` Android 근거의 등록 해시가 일치하고 승인 시점 오류만 남으면, 3·4회차가 같은 후보였는지 확인하고 다른 후보에서 완료한 직전 회차 종료 이후의 승인 시각과 한도를 대조해 `human_exception`으로 기록한다. 원래 검증 결과와 나머지 검사 조건을 유지한다. 업로드와 공개에는 정상 검증이 필요하다. [Android 빌드 승인](../../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json)은 2026-12-10 14:31:48 UTC에 만료된다.
 
+### 장난감 포장소 Google Play 1.1.0의 과거 승인 시점 정정
+
+Google Play 첫 공개를 요청한 사용자가 2026-12-10 02:00:50 UTC에 과거 4회차 정정과 새 검수 8~10회, 제한된 Android 확인을 승인했다. 고정 후보는 `381365c3fbbb36d4285cd01cfd7db11b6670125b`다. 이 범위는 [앱 출시 계획](https://github.com/seoleeapps/parcel-shift/pull/9)에 기록한다.
+
+공용 검증기는 1.1.0의 고정 후보와 Google Play에만 과거 4회차의 원래 승인을 인정한다. 승인 시각 2026-12-09 13:46:19 UTC는 이전 후보 2회차 종료 뒤이면서, 다음 후보의 4회차 계획 13:51:59 UTC보다 앞선다. 과거 1~4회차와 해당 승인 원본의 해시를 검증하고 시각과 실패 판정은 보존한다. 과거 5~7회차도 이력으로 유지하며, 현재 후보에서는 별도의 8~10회차가 모두 통과해야 한다. [범위 영수증](../../contracts/historical-review-coverage/toybox-dispatch-1.1.0-play-approval-correction.json)
+
+시점을 바로잡는 항목은 과거 4회차 승인 하나다. 검수 독립성, 순서와 승인 상한, 후보 결속, 168시간과 실기기 하한을 확인하는 정상 검사로 빌드, 내부 업로드와 프로덕션 제출을 판단한다. 이전 1.0.0 산출물 전용 승인의 판정과 범위는 유지한다. 정정 기록의 적용 기한은 2026-12-17 02:00:50 UTC다.
+
 ## 실행과 단계별 검사
 
 UI와 서비스 기능을 함께 바꾼 후보는 근거의 `productKind: "mixed"`와 기능 목록의 `runtimeKind: "service"`를 사용한다. mixed에서 runtimeKind를 생략한 기능은 ui다. 두 종류의 기능과 실제 실행을 모두 요구하며 service-runtime은 service 기능만, 브라우저와 Editor 등 UI 실행은 ui 기능만 충족한다. 후보, 독립성, 하한과 기한은 그대로 검사한다. UI 개편의 독립 3회는 UI 기능 전체를 다루며 서비스 실행으로 대신할 수 없다. 서비스 기능도 별도 실제 실행이 필요하다. 기존 ui/service 근거의 의미는 바뀌지 않는다.

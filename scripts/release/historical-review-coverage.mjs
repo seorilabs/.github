@@ -4,6 +4,8 @@ import { policy, RELEASE_ONLY_TARGETS } from './test-plan.mjs';
 
 const grants = (policy.historicalReviewCoverage?.grantRegistry ?? [])
   .map(path => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')));
+const toyboxPlayApproval = JSON.parse(readFileSync(new URL(
+  '../../contracts/historical-review-coverage/toybox-dispatch-1.1.0-play-approval-correction.json', import.meta.url), 'utf8'));
 const maxAge = policy.runs.maxAgeHours * 60 * 60 * 1000;
 const digest = document => createHash('sha256').update(JSON.stringify(document)).digest('hex');
 
@@ -12,7 +14,12 @@ function hasEarlierCandidateApproval(document, context, grant) {
     || grant.errors.length !== 1 || grant.errors[0] !== 'EXTRA_ROUND_APPROVAL_REQUIRED') return false;
 
   const history = document.reviewHistoryRecovery?.completedRounds ?? [];
-  const affected = history.find(({ round }) => round.number === grant.priorCandidateApprovalRound)?.round;
+  const approvals = document.additionalIterationApprovals ?? [document.additionalIterationApproval].filter(Boolean);
+  return hasCandidateLocalApproval(history, grant.priorCandidateApprovalRound, approvals);
+}
+
+function hasCandidateLocalApproval(history, historicalRound, approvals) {
+  const affected = history.find(({ round }) => round.number === historicalRound)?.round;
   const requiredRounds = policy.redesignReview.rounds;
   const cutoff = history.find(({ round }) => round.number === requiredRounds)?.round;
   if (!affected || affected.number <= requiredRounds || !cutoff || affected.sourceSha !== cutoff.sourceSha) return false;
@@ -22,13 +29,39 @@ function hasEarlierCandidateApproval(document, context, grant) {
   const previousEnd = Date.parse(previous.completedAt);
   const cutoffEnd = Date.parse(cutoff.completedAt);
   const planned = Date.parse(affected.plannedAt);
-  const approvals = document.additionalIterationApprovals ?? [document.additionalIterationApproval].filter(Boolean);
   // The historical round was approved under its own candidate before the global third round ended.
   return approvals.some(approval => {
     const approved = Date.parse(approval.approvedAt);
     return approval.approverKind === 'human' && approval.maxRound >= affected.number
       && previousEnd <= approved && approved < cutoffEnd && approved <= planned;
   });
+}
+
+// Confirm one historical approval from the preserved record before checking normal release gates.
+export function confirmHistoricalApproval(document, context, round, receipt = toyboxPlayApproval) {
+  const now = Date.parse(context.now ?? new Date().toISOString());
+  const approvedAt = Date.parse(receipt.approvedAt);
+  const expiresAt = Date.parse(receipt.expiresAt);
+  if (!(approvedAt <= now && now < expiresAt && expiresAt - approvedAt <= maxAge)
+    || document.schemaVersion !== 2 || document.repository !== receipt.repository || context.repository !== receipt.repository
+    || document.target !== receipt.target || context.target !== receipt.target || context.tag !== receipt.tag
+    || document.sourceSha !== receipt.sourceSha || context.sourceSha !== receipt.sourceSha
+    || !document.designs.some(design => design.id === receipt.releaseDesign && design.approvedCommit === receipt.sourceSha)
+    || round.number !== receipt.historicalRound
+    || !['before-build', 'before-deploy', 'before-release'].includes(context.phase)) return null;
+  if (context.phase === 'before-deploy' && (context.playTrack !== 'internal' || context.playOperation !== 'upload')) return null;
+
+  const history = document.reviewHistoryRecovery?.completedRounds ?? [];
+  const chronology = history.slice(0, receipt.historicalRound);
+  const approval = document.additionalIterationApprovals?.find(entry => entry.maxRound === receipt.approvalMaxRound);
+  if (history.length !== receipt.currentRounds[0] - 1 || chronology.at(-1)?.round !== round || !approval
+    || digest({ history: chronology, approval }) !== receipt.historyDigest
+    || !hasCandidateLocalApproval(chronology, round.number, [approval])
+    || document.reviewRounds.length !== receipt.currentRounds.length
+    || !document.reviewRounds.every((current, index) => current.number === receipt.currentRounds[index]
+      && current.sourceSha === receipt.sourceSha && !current.interruption
+      && current.functional.status === 'passed' && current.ux.status === 'passed')) return null;
+  return receipt.id;
 }
 
 // 중앙에서 검토한 원본에만 적용한다. 런타임 CLI/환경변수로 grant를 추가하지 않는다.
