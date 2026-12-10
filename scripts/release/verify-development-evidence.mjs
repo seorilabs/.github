@@ -6,7 +6,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { githubDownload, githubJson, githubPaginate, resolveToken } from '../github-rest.mjs';
 import { carriedForwardFeatures } from './carry-forward.mjs';
 import { validateLegacyEvidence } from './development-evidence-v1.mjs';
-import { applyHistoricalReviewCoverage } from './historical-review-coverage.mjs';
+import { applyHistoricalReviewCoverage, confirmHistoricalApproval } from './historical-review-coverage.mjs';
 import { computeFloor, DEVICE_ENVIRONMENTS, environmentOf, highestLevel, mergeTestPlans, policy, RELEASE_ONLY_TARGETS,
   testPlanProblems, validInventory } from './test-plan.mjs';
 
@@ -74,7 +74,7 @@ function checkInvalidInitialHistory(document, { ui, redesign, errors, now }) {
 }
 
 // 재설계 3회 검수는 v1 회차 규칙을 그대로 쓴다. 회차를 기록했다면 횟수와 상관없이 순서·독립성·해결 여부를 확인한다.
-function checkReviewRounds(document, { redesign, coreFeatures, carried, inventoryIds, times, errors, now }) {
+function checkReviewRounds(document, { redesign, coreFeatures, carried, inventoryIds, times, errors, now, context }) {
   const ui = document.productKind !== 'service';
   if (!ui && document.reviewRounds.length !== 0) errors.push('SERVICE_WITH_UI_ROUNDS');
   const hasInterruption = document.reviewRounds.some(round => round.interruption);
@@ -164,6 +164,7 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
   ].sort((a, b) => a.round.number - b.round.number);
   const originalApprovalEnd = history.length ? incompleteEnd
     : Date.parse(historicalRounds.find(({ round }) => round.number === ROUNDS)?.round.completedAt ?? '1970-01-01T00:00:00Z');
+  let historicalApprovalCorrection;
   historicalRounds.forEach(({ round, implementer, originalReportSha256, interrupted }, index) => {
     if (!interrupted && round.interruption) errors.push('REVIEW_RECOVERY_INTERRUPTED_HISTORY');
     if (interrupted) {
@@ -183,7 +184,11 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
       if (round[aspect].status !== 'passed' && !round[aspect].resolutionEvidence?.trim()) errors.push(`REVIEW_RECOVERY_UNRESOLVED_COMPLETED ${round.number}-${aspect}`);
     }
     // Its original approval must precede its own plan; a later replacement approval cannot authorize it.
-    if ((round.number > ROUNDS || history.length) && !approvedBefore(round, originalApprovalEnd)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
+    if ((round.number > ROUNDS || history.length) && !approvedBefore(round, originalApprovalEnd)) {
+      const correction = !interrupted && confirmHistoricalApproval(document, context, round);
+      if (correction) historicalApprovalCorrection = correction;
+      else errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
+    }
   });
   const historicalEnd = previousEnd;
   const strictCurrent = history.length > 0 || historicalRounds.length > 0 || invalidInitial.count > 0 || hasInterruption;
@@ -212,6 +217,7 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
       if (!approvedBefore(round, history.length || historicalRounds.length || invalidInitial.count ? historicalEnd : null)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
     }
   });
+  return historicalApprovalCorrection;
 }
 
 // context.plans[designId] = { approved, plan }: approvedCommit이 후보의 조상이고 그 커밋에서 읽은 계획일 때만 approved다.
@@ -356,7 +362,7 @@ function validateTestLevelEvidence(document, context) {
     && ['before-build','before-deploy'].includes(phase) && !releasePhase && !merged.environments.includes('dev') && document.designs.length === 1
     && document.designs.every(d => d.id === '2026-10-16-native-release-handoff' && d.approvedCommit === 'cfe7ee914c980f39d8bf6ca062f86eb1912606fe'
       && d.document === 'docs/design/2026-10-16-native-release-handoff/design.md' && d.testPlan === 'docs/design/2026-10-16-native-release-handoff/test-plan.json');
-  checkReviewRounds(document, { redesign: merged.redesign && !nativeHandoff, coreFeatures, carried: new Set(), inventoryIds: mixed ? uiIds : inventoryIds, times, errors, now });
+  const historicalApprovalCorrection = checkReviewRounds(document, { redesign: merged.redesign && !nativeHandoff, coreFeatures, carried: new Set(), inventoryIds: mixed ? uiIds : inventoryIds, times, errors, now, context });
 
   if (releasePhase && merged.releaseAllowed) {
     if (!merged.markets.includes(target)) errors.push(`RELEASE_NOT_AUTHORIZED market ${target}`);
@@ -366,7 +372,8 @@ function validateTestLevelEvidence(document, context) {
     if (target === 'google-play' && !(rollout <= merged.rollout)) errors.push(`RELEASE_NOT_AUTHORIZED rollout ${rollout} > ${merged.rollout}`);
   }
   const unresolved = [...new Set(errors)];
-  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt };
+  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt,
+    ...(historicalApprovalCorrection ? { historicalApprovalCorrection } : {}) };
 }
 
 const EVIDENCE_ARCHIVE_TAG = 'development-evidence';
@@ -595,6 +602,7 @@ export async function runDevelopmentEvidenceCli(argv, env = process.env) {
   if (result.decisionStatus === 'human_exception') {
     process.stdout.write(`검수 승인 예외 human_exception: ${result.exceptionId} ${context.target} ${context.phase} ${context.sourceSha}\n원래 검증 failed: ${result.originalVerdict.errors.join(', ')}\n`);
   } else {
+    if (result.historicalApprovalCorrection) process.stdout.write(`과거 검수 승인 시점 정정: ${result.historicalApprovalCorrection}\n`);
     process.stdout.write(`개발 검수 근거 통과${result.level ? `(${result.level})` : ''}: ${context.target} ${context.phase} ${context.sourceSha}\n`);
   }
 
