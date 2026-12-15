@@ -140,6 +140,18 @@ implementationGate:
   policy: contracts/development-workflow.yaml
   approvedDesignRequired: true
   missingApproval: draft-design-and-continue-next-unattempted
+  scheduledException:
+    agentId: codex-cloud
+    executionLabel: autopilot:cloud
+    designAndTestPlanRequired: true
+    humanDesignApprovalRequired: false
+    end: pr-merge
+    release: null
+    tasks:
+      seorilabs/lizard-tycoon: 안녕 도마뱀 이슈 처리
+      seorilabs/bloomhand: 블룸핸드 이슈 처리
+      seorilabs/jomul: 조물조물 자율 이슈 처리
+      seorilabs/vernhald: 베른할드 자율 이슈 처리
 
 issueBody:
   requiredSections:

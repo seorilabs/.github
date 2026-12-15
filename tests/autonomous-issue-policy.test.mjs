@@ -455,3 +455,29 @@ test("클라우드는 cloud 라벨만 선택하고 제외 저장소는 항상 �
   ];
   assert.deepEqual(orderedEligibleQueue(issues, "cloud").map(({ number }) => number), [2]);
 });
+
+test("설계 검토 생략은 지정된 네 클라우드 예약의 PR 병합까지만 허용한다", async () => {
+  const workflow = parse(await readFile("contracts/development-workflow.yaml", "utf8"));
+  assert.equal(workflow.autonomousImplementation.scheduledException,
+    "contracts/autonomous-issue-policy.yaml#implementationGate.scheduledException");
+  assert.equal(workflow.design.humanApprovalRequiredBeforeImplementation, true);
+  assert.equal(policy.implementationGate.approvedDesignRequired, true);
+  const exception = policy.implementationGate.scheduledException;
+  assert.deepEqual(exception.tasks, {
+    "seorilabs/lizard-tycoon": "안녕 도마뱀 이슈 처리",
+    "seorilabs/bloomhand": "블룸핸드 이슈 처리",
+    "seorilabs/jomul": "조물조물 자율 이슈 처리",
+    "seorilabs/vernhald": "베른할드 자율 이슈 처리",
+  });
+  const validate = new Ajv2020({ strict: true, validateFormats: false }).compile(schema);
+  for (const invalid of [
+    { agentId: "claude-cloud" }, { executionLabel: "autopilot:local" },
+    { release: {} }, { end: "deploy" }, { designAndTestPlanRequired: false },
+    { tasks: { ...exception.tasks, "seorilabs/other": "다른 작업" } },
+    { tasks: { ...exception.tasks, "seorilabs/jomul": "다른 작업" } },
+  ]) {
+    const copy = structuredClone(policy);
+    Object.assign(copy.implementationGate.scheduledException, invalid);
+    assert.equal(validate(copy), false, JSON.stringify(invalid));
+  }
+});

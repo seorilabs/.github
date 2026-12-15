@@ -217,6 +217,7 @@ historicalReviewCoverage:
 autonomousImplementation:
   approvedDesignRequired: true
   missingApproval: draft-design-and-continue-next-unattempted
+  scheduledException: contracts/autonomous-issue-policy.yaml#implementationGate.scheduledException
   releaseScope: approved-test-plan-release
 internalTestflightBootstrap:
   schema: contracts/internal-testflight-bootstrap.schema.json
