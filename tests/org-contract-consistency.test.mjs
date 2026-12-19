@@ -173,7 +173,7 @@ test("필수 단계에는 로컬 모델 리뷰와 저장소 검사만 포함한�
   assert.equal(localReview.reviewedHead, "final-head-after-ci-and-self-check");
   assert.equal(
     localReview.headChangedAfterReview,
-    "verification-round-on-changes-since-reviewed-head",
+    "verification-round-on-non-fix-changes-since-reviewed-head",
   );
   assert.deepEqual(
     [...localReview.allowedWhen].sort(),
