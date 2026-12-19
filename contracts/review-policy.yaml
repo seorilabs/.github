@@ -49,7 +49,7 @@ reviewRounds:
   findingAcceptance: concrete-failure-scenario-in-scope
   rejectedFindingHandling: drop-without-reply
   verificationRound:
-    when: accepted-fix-added-logic
+    when: accepted-p1-fix-added-logic
     scope: changes-since-first-review
     includeFirstRoundFindings: true
   afterVerificationRound: no-review-run
@@ -72,7 +72,7 @@ stages:
     resultPostedToPr: false
     beforePullRequestReady: true
     reviewedHead: final-head-after-ci-and-self-check
-    headChangedAfterReview: verification-round-on-changes-since-reviewed-head
+    headChangedAfterReview: verification-round-on-non-fix-changes-since-reviewed-head
     allowedWhen:
       - code-change
       - configuration-logic-change

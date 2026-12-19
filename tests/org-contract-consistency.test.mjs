@@ -173,7 +173,7 @@ test("필수 단계에는 로컬 모델 리뷰와 저장소 검사만 포함한�
   assert.equal(localReview.reviewedHead, "final-head-after-ci-and-self-check");
   assert.equal(
     localReview.headChangedAfterReview,
-    "verification-round-on-changes-since-reviewed-head",
+    "verification-round-on-non-fix-changes-since-reviewed-head",
   );
   assert.deepEqual(
     [...localReview.allowedWhen].sort(),
@@ -250,7 +250,7 @@ test("리뷰는 2회차까지만 돌고 2회차는 1회차 이후 수정분만 �
   assert.equal(rounds.maxRoundsPerPr, 2);
   assert.equal(rounds.findingAcceptance, "concrete-failure-scenario-in-scope");
   assert.equal(rounds.rejectedFindingHandling, "drop-without-reply");
-  assert.equal(rounds.verificationRound.when, "accepted-fix-added-logic");
+  assert.equal(rounds.verificationRound.when, "accepted-p1-fix-added-logic");
   assert.equal(rounds.verificationRound.scope, "changes-since-first-review");
   assert.equal(rounds.verificationRound.includeFirstRoundFindings, true);
   assert.equal(rounds.afterVerificationRound, "no-review-run");
