@@ -49,7 +49,7 @@ reviewRounds:
   findingAcceptance: concrete-failure-scenario-in-scope
   rejectedFindingHandling: drop-without-reply
   verificationRound:
-    when: accepted-fix-added-logic
+    when: accepted-p1-fix-added-logic
     scope: changes-since-first-review
     includeFirstRoundFindings: true
   afterVerificationRound: no-review-run
