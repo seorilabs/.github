@@ -293,7 +293,9 @@ node scripts/release/verify-development-evidence.mjs \
   --target app-store --phase before-release
 ```
 
-중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. draft 목록은 push 권한 토큰에만 보이므로, 태그 없이 웹을 배포하는 Pages 호출부는 `contents: write`를 준다. 중앙 `godot-pages.yml`은 그 권한을 근거 확인 job에서만 쓴다. 이 job은 러너를 중앙이 정하고 후보 코드를 실행하지 않으며, 빌드·배포 job은 읽기 권한으로 낮춘다. 태그 실행은 `contents: read`로 충분하다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
+중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. draft 목록은 push 권한 토큰에만 보이므로, 태그 없이 웹을 배포하는 Pages 호출부는 `contents: write`를 준다. 중앙 `godot-pages.yml`은 그 권한을 근거 확인 job에서만 쓴다. 이 job은 러너를 중앙이 정하고 후보 코드를 실행하지 않으며, 빌드·배포 job은 읽기 권한으로 낮춘다. 태그 실행은 `contents: read`로 충분하다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 아래 예약 작업 예외만 다르다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
+
+`scheduledWebDeployException`은 저장소, 예약 작업 이름, 작업 브랜치 접두사를 한 쌍으로 등록한 웹 저장소에만 적용한다. 현재 등록은 `seorilabs/game-web`의 `Seori Arcade 미니게임 매일 추가 (game-web)` 하나다. 클라우드 예약 세션은 draft Release에 근거를 올리는 요청이 HTTP 403으로 거부되어 배포 직전 검증을 통과시킬 수 없으므로, 저장소 소유자가 2026-12-22 이 예외를 승인했다. 그 예약 작업이 연 PR, 곧 head 브랜치가 등록된 접두사로 시작하는 PR이 main에 병합되면 저장소 CI를 통과한 병합 커밋을 push-to-main에서 바로 공개 배포하고 개발 검수 근거와 검증기를 요구하지 않는다. push 이벤트에는 병합된 PR의 브랜치가 없으므로, 그 저장소의 배포 workflow가 병합 커밋을 만든 PR을 GitHub API로 찾아 판정하고, 판정할 수 없으면 배포하지 않는다. 독립 검수 3회와 승인된 출시 범위는 예약 작업 지시문으로만 지킨다. 다른 병합과 명시 dispatch는 위 규칙대로 근거를 검증한다. 배포는 main 전체를 올리므로 그 사이 병합된 다른 변경도 함께 공개된다.
 
 검증기는 구조·후보 일치·계획 승인·하한·실행 범위·실행자 독립성·시간 순서·출시 범위를 확인한다. 주요 오류 코드는 다음과 같다.
 

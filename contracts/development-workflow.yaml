@@ -219,6 +219,19 @@ autonomousImplementation:
   missingApproval: draft-design-and-continue-next-unattempted
   scheduledException: contracts/autonomous-issue-policy.yaml#implementationGate.scheduledException
   releaseScope: approved-test-plan-release
+scheduledWebDeployException:
+  decisionStatus: human_exception
+  approvedAt: "2026-12-22"
+  target: web
+  phase: before-deploy
+  developmentEvidence: not-required
+  trigger: push-to-main-merge-of-task-branch
+  repositoryCi: required
+  otherMergesAndDispatch: verify-development-evidence
+  tasks:
+    seorilabs/game-web:
+      name: Seori Arcade 미니게임 매일 추가 (game-web)
+      branchPrefix: auto/mini-
 internalTestflightBootstrap:
   schema: contracts/internal-testflight-bootstrap.schema.json
   grantSchema: contracts/internal-testflight-bootstrap-grant.schema.json
