@@ -171,6 +171,24 @@ test('AC-6 a CI run cannot be used with a v1 inventory that names no E2E workflo
   const ctx = { ...context({ plans: { [DESIGN]: { approved: true, plan: plan({ level: 'L3' }) } } }), ciRuns: { [CI_URL]: ciRun() } };
   assert.ok(errorsOf(evidence({ runs: [ciE2e()] }), ctx).includes('CI_RUN_WORKFLOW e2e-ci'));
 });
+// 설계 2026-12-24-evidence-gate-relief 5번: 기능 목록 v1도 E2E workflow를 적으면 같은 조건으로 CI 실행을 인정한다.
+const v1Ci = (e2e, info = {}) => ({ ...context({ featureInventory: { ...inventory(), ...(e2e === undefined ? {} : { e2e }) }, plans: { [DESIGN]: { approved: true, plan: plan({ level: 'L3' }) } } }), ciRuns: { [CI_URL]: ciRun(info) } });
+test('AC-5 a v1 inventory that names its E2E workflow accepts the matching CI run', () => {
+  assert.deepEqual(errorsOf(evidence({ runs: [ciE2e()] }), v1Ci({ workflow: WORKFLOW })), []);
+  assert.deepEqual(errorsOf(evidence({ runs: [ciE2e(ALL, { kind: 'web-browser' })] }), v1Ci({ workflow: WORKFLOW, command: 'npm run test:e2e' })), []);
+});
+for (const [name, info, code] of [
+  ['another workflow', { path: '.github/workflows/deploy.yml' }, 'CI_RUN_WORKFLOW e2e-ci'],
+  ['another candidate', { head_sha: 'f'.repeat(40) }, 'CI_RUN_MISMATCH e2e-ci'],
+  ['a failed run', { conclusion: 'failure' }, 'CI_RUN_NOT_SUCCESSFUL e2e-ci'],
+]) test(`AC-5 a v1 CI run from ${name} is rejected`, () => {
+  assert.ok(errorsOf(evidence({ runs: [ciE2e()] }), v1Ci({ workflow: WORKFLOW }, info)).includes(code));
+});
+for (const [name, e2e] of [['no workflow', {}], ['a path outside .github/workflows', { workflow: 'scripts/e2e.yml' }], ['an empty command', { workflow: WORKFLOW, command: ' ' }], ['a non-object', 'godot-checks.yml'], ['null', null]]) {
+  test(`AC-5 a v1 inventory with an e2e entry that has ${name} is invalid`, () => {
+    assert.ok(errorsOf(evidence({ runs: [ciE2e()] }), v1Ci(e2e)).includes('SOURCE_FEATURE_INVENTORY_REQUIRED'));
+  });
+}
 test('AC-6 a run attempt URL is accepted', () => {
   const url = `${CI_URL}/attempts/2`;
   assert.deepEqual(errorsOf(evidence({ runs: [ciE2e(ALL, { ciRun: { url } })] }), l3({ [url]: ciRun() })), []);

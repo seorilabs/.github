@@ -70,6 +70,59 @@ for (const [name, archives] of [['no draft archive', [{ id: 9, tag_name: 'v0.9.0
     await assert.rejects(verify(api, { tag: 'development-evidence' }), /DEVELOPMENT_EVIDENCE_ARCHIVE/);
   });
 }
+// 설계 2026-12-24-evidence-gate-relief 6번(AC-6): 여러 마켓이 근거 파일 하나를 함께 쓴다.
+const MARKETS = ['google-play', 'app-store'];
+const releaseWith = (assets, { tag = 'v1.0.0', testPlan = plan({ release: { markets: ['google-play', 'app-store'] } }) } = {}) => {
+  const base = fakeGitHub({ tag, testPlan });
+  return { calls: base.calls, fetchImpl: async url => {
+    if (url.includes('/releases/10/assets?')) return reply(Object.keys(assets).map((name, index) => ({ id: 30 + index, name, size: 10000 })));
+    const asset = url.match(/\/releases\/assets\/(\d+)$/u);
+    if (asset) return reply(Object.values(assets)[Number(asset[1]) - 30]);
+    return base.fetchImpl(url);
+  } };
+};
+test('AC-6 one shared report passes for every market it names', async () => {
+  const api = releaseWith({ 'development-evidence.before-build.json': evidence({ target: MARKETS }) });
+  for (const target of MARKETS) assert.equal((await verify(api, { target })).ok, true, target);
+  await assert.rejects(verify(api, { target: 'apps-in-toss' }), /CANDIDATE_MISMATCH target/u);
+});
+test('AC-6 the draft archive holds a shared report per candidate', async () => {
+  const tag = 'development-evidence';
+  const shared = evidence({ target: MARKETS });
+  const api = releaseWith({ [`development-evidence.${SHA}.before-build.json`]: shared }, { tag });
+  assert.equal((await verify(api, { tag, target: 'app-store' })).ok, true);
+  await assert.rejects(verify(releaseWith({ [`development-evidence.${'f'.repeat(40)}.before-build.json`]: shared }, { tag }), { tag }), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING/u);
+});
+test('AC-6 a market report comes before the shared one in the same phase, and a later phase comes before both', async () => {
+  const own = 'development-evidence.google-play.before-build.json', shared = 'development-evidence.before-build.json', later = 'development-evidence.before-deploy.json';
+  const document = evidence({ target: MARKETS });
+  const assets = { [shared]: document, [own]: evidence() };
+  assert.equal((await verify(releaseWith(assets))).assetId, 31);
+  assert.equal((await verify(releaseWith(assets), { target: 'app-store' })).assetId, 30);
+  assert.equal((await verify(releaseWith({ ...assets, [later]: document }), { phase: 'before-deploy' })).assetId, 32);
+  assert.equal((await verify(releaseWith({ ...assets, [later]: document }))).assetId, 31);
+});
+test('AC-6 a shared report that omits the market is rejected instead of falling back to an earlier phase', async () => {
+  const assets = { 'development-evidence.google-play.before-build.json': evidence(), 'development-evidence.before-deploy.json': evidence({ target: ['app-store'] }) };
+  await assert.rejects(verify(releaseWith(assets), { phase: 'before-deploy' }), /CANDIDATE_MISMATCH target/u);
+  assert.equal((await verify(releaseWith({ ...assets, 'development-evidence.google-play.before-deploy.json': evidence() }), { phase: 'before-deploy' })).assetId, 32);
+});
+test('AC-6 a missing report names the shared file too', async () => {
+  await assert.rejects(verify(releaseWith({})), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING development-evidence\.google-play\.before-build\.json \| development-evidence\.before-build\.json$/u);
+});
+test('AC-6 a shared report still needs a device run of the market being verified', () => {
+  const testPlan = plan({ level: 'L2', environments: ['android', 'ios'], release: { markets: ['google-play', 'app-store'] } });
+  const ctx = target => context({ target, phase: 'before-release', plans: { 'D-1': { approved: true, plan: testPlan } }, changes: { 'v1.0.0': ['src/purchase/native.ts'] } });
+  const devices = [run('android-1', 'android-device', ['create', 'settings', 'purchase'], { executor: 'device-agent' }), run('ios-1', 'ios-device', ['create', 'settings'], { executor: 'device-agent' })];
+  const errors = target => validateDevelopmentEvidence(evidence({ target: MARKETS, runs: devices }), ctx(target)).errors;
+  assert.equal(errors('google-play').some(error => error.startsWith('TEST_LEVEL_BELOW_FLOOR')), false);
+  assert.ok(errors('app-store').some(error => error.startsWith('TEST_LEVEL_BELOW_FLOOR foundation purchase')), errors('app-store').join('\n'));
+});
+for (const [name, target] of [['an empty list', []], ['a repeated market', ['google-play', 'google-play']], ['an unknown market', ['google-play', 'steam']]]) {
+  test(`AC-6 a target with ${name} fails the evidence schema`, () => {
+    assert.ok(validateDevelopmentEvidence(evidence({ target }), context()).errors.some(error => error.startsWith('EVIDENCE_SCHEMA /target')));
+  });
+}
 for (const [name, options] of [['missing report', { missing: true }], ['duplicate report', { duplicate: true }], ['denied readback', { status: 403 }], ['missing release', { status: 404 }], ['invalid JSON document', { document: {} }]]) {
   test(`Release verifier stops on ${name}`, async () => {
     await assert.rejects(verify(fakeGitHub(options)));

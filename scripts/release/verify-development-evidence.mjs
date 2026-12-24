@@ -96,9 +96,11 @@ export function validateDevelopmentEvidence(document, context) {
   const now = Date.parse(context.now ?? new Date().toISOString());
   if (!Number.isFinite(now)) errors.push('INVALID_CURRENT_TIME');
   if (!PHASES.includes(phase)) errors.push('INVALID_PHASE');
-  for (const key of ['repository', 'sourceSha', 'target']) {
+  for (const key of ['repository', 'sourceSha']) {
     if (document[key] !== context[key]) errors.push(`CANDIDATE_MISMATCH ${key}`);
   }
+  // 여러 마켓이 함께 쓰는 근거는 target에 마켓을 모두 적는다. 검증 중인 마켓이 없으면 거절한다.
+  if (![document.target].flat().includes(target)) errors.push('CANDIDATE_MISMATCH target');
   const unique = (values, label) => {
     if (new Set(values).size !== values.length) errors.push(`DUPLICATE ${label}`);
   };
@@ -165,7 +167,7 @@ export function validateDevelopmentEvidence(document, context) {
     if (!info) return 'CI_RUN_UNVERIFIED';
     if (run.ciRun.url.match(CI_RUN_URL)?.[1] !== document.repository || info.repository?.full_name !== document.repository || info.head_sha !== context.sourceSha) return 'CI_RUN_MISMATCH';
     if (info.status !== 'completed' || info.conclusion !== 'success') return 'CI_RUN_NOT_SUCCESSFUL';
-    if (inventory.schemaVersion !== 2 || info.path !== inventory.e2e.workflow) return 'CI_RUN_WORKFLOW';
+    if (inventory.e2e === undefined || info.path !== inventory.e2e.workflow) return 'CI_RUN_WORKFLOW';
     return null;
   };
   const valid = [];
@@ -354,12 +356,12 @@ export async function verifyReleaseDevelopmentEvidence(options) {
     ? await findEvidenceArchive(repository, request)
     : await githubJson(`/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`, request);
   const assets = await githubPaginate(`/repos/${repository}/releases/${release.id}/assets?per_page=100`, request);
-  const nameFor = assetPhase => tag === EVIDENCE_ARCHIVE_TAG
-    ? `development-evidence.${sourceSha}.${target}.${assetPhase}.json`
-    : `development-evidence.${target}.${assetPhase}.json`;
+  // 단계마다 마켓 전용 보고서를 먼저 찾고, 없으면 여러 마켓이 함께 쓰는 보고서를 읽는다.
+  const prefix = tag === EVIDENCE_ARCHIVE_TAG ? `development-evidence.${sourceSha}` : 'development-evidence';
+  const namesFor = assetPhase => [`${prefix}.${target}.${assetPhase}.json`, `${prefix}.${assetPhase}.json`];
   // 나중 단계 보고서가 따로 없으면 같은 후보의 앞 단계 보고서를 읽는다(before-release → before-deploy → before-build).
   const fallback = policy.phases.assetFallback;
-  const candidates = fallback.slice(fallback.indexOf(phase)).map(nameFor);
+  const candidates = fallback.slice(fallback.indexOf(phase)).flatMap(namesFor);
   const assetName = candidates.find(name => assets.some(asset => asset.name === name)) ?? candidates[0];
   const matches = assets.filter(asset => asset.name === assetName);
   if (matches.length !== 1) throw new Error(`REQUIRED_DEVELOPMENT_EVIDENCE_MISSING ${candidates.join(' | ')}`);

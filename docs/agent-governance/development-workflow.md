@@ -86,7 +86,7 @@ v1 기반 기능 하한도 다른 마켓의 기기 실행으로 채울 수 없�
 
 ## Godot headless E2E와 플랫폼 경로
 
-[승인 설계](../design/2026-10-16-godot-headless-e2e/design.md). Godot 게임은 headless E2E를 기본 실행 환경으로 쓰고, 실기기는 플랫폼 변경·첫 출시·새 플랫폼 기능(결제·로그인을 처음 붙이는 경우 등)에만 쓴다. RN 비게임 앱은 기능 목록 v1 규칙을 그대로 쓴다.
+[승인 설계](../design/2026-10-16-godot-headless-e2e/design.md). Godot 게임은 headless E2E를 기본 실행 환경으로 쓰고, 실기기는 플랫폼 변경·첫 출시·새 플랫폼 기능(결제·로그인을 처음 붙이는 경우 등)에만 쓴다. RN 비게임 앱은 기능 목록 v1 규칙을 쓰며, E2E CI가 있으면 [CI 실행](#ci-실행)도 근거로 쓸 수 있다.
 
 ### headless E2E 기준
 
@@ -147,7 +147,9 @@ v1 기반 기능 하한도 다른 마켓의 기기 실행으로 채울 수 없�
 
 ### CI 실행
 
-`executor: "ci"` 실행은 `ciRun.url`(`https://github.com/<owner>/<repo>/actions/runs/<id>`, 선택 `/attempts/<n>`)이 필수이고 개발 환경 종류만 쓴다. 검증기는 GitHub API로 같은 저장소, `head_sha` = 후보 SHA, `completed`·`success`, workflow 경로 = 기능 목록 `e2e.workflow`를 확인한다. 확인된 CI 실행은 구현자와 다른 실행자로 보며 168시간 기한은 API의 `updated_at`으로 잰다. 로컬 `--file` 검증도 `GH_TOKEN`·`GITHUB_TOKEN`으로 조회한다. 토큰이 없거나 조회에 실패하면(404·403·5xx 등) `CI_RUN_UNVERIFIED`로 통과시키지 않는다. 실기기 실행의 독립 실행자 규칙은 그대로다.
+`executor: "ci"` 실행은 `ciRun.url`(`https://github.com/<owner>/<repo>/actions/runs/<id>`, 선택 `/attempts/<n>`)이 필수이고 개발 환경 종류만 쓴다. 검증기는 GitHub API로 같은 저장소, `head_sha` = 후보 SHA, `completed`·`success`, workflow 경로 = 기능 목록 `e2e.workflow`를 확인한다. 기능 목록 v2는 이 값이 필수고, v1(RN 앱과 서비스)은 선택이다. v1에는 실제 화면이나 실제 서비스 API를 끝까지 실행하는 workflow만 적는다. 단위 테스트, 타입 검사, 번들 생성은 해당하지 않는다. 확인된 CI 실행은 구현자와 다른 실행자로 보며 168시간 기한은 API의 `updated_at`으로 잰다. 로컬 `--file` 검증도 `GH_TOKEN`·`GITHUB_TOKEN`으로 조회한다. 토큰이 없거나 조회에 실패하면(404·403·5xx 등) `CI_RUN_UNVERIFIED`로 통과시키지 않는다. 실기기 실행의 독립 실행자 규칙은 그대로다.
+
+배포 workflow가 CI 실행을 조회하려면 호출부가 `actions: read`를 줘야 한다. CI 근거를 쓰는 앱은 배포 호출부의 `permissions`에 이 값을 더한다. 중앙 배포 workflow는 호출부 권한을 물려받으므로 호출부는 [workflow README](../../.github/workflows/README.md)에 적힌 최소 권한만 준다.
 
 중앙 `godot-checks.yml`에 `check_command`(예: `npm run test:e2e`)와 `e2e_report_path`(예: `build/e2e`)를 주면 결과를 `headless-e2e-<sha>` artifact로 조직 보존 기간(3일) 동안 둔다. 시나리오는 그 `journey.json`에서 옮겨 적고, 증거 링크는 CI 실행 URL로 남긴다. artifact가 지워진 뒤에도 실행 확인은 API로 한다.
 
@@ -245,6 +247,7 @@ Play의 테스트 트랙 사이 승격은 `before-deploy`, production 승격은 
 
 | 근거 필드 | 내용 |
 |---|---|
+| `target` | 마켓 하나 또는 이 근거를 함께 쓰는 마켓의 배열 |
 | `designs[]` | 설계 ID, `document`, `testPlan`(같은 설계 폴더의 `test-plan.json`), `approvedCommit`, 사람 승인자·근거. 여러 설계를 묶을 수 있다 |
 | `acceptance`, `tdd` | 인수조건별 통과와 TDD 실패·통과 또는 사유·대체 검증 |
 | `runs[]` | 실행마다 `kind`, 후보 SHA, `executor`, 계획·시작·종료 시각, 격리 데이터, 통과 시나리오와 기능 ID. 실기기는 `target`·`device`·`build`·설정 지문 |
@@ -253,13 +256,12 @@ Play의 테스트 트랙 사이 승격은 `before-deploy`, production 승격은 
 
 근거에는 계획을 복사하지 않는다. 검증기가 각 `testPlan`을 `approvedCommit`에서 직접 읽고, `approvedCommit`이 후보의 조상인지 확인한다. 기능 목록도 후보 SHA에서 직접 읽는다.
 
-기록 커밋이 검수 SHA를 다시 바꾸는 문제를 피하려고, 최종 후보에 대한 JSON은 소스 밖에 저장한다. 태그 릴리스는 GitHub Release에 `development-evidence.<target>.<phase>.json`을 붙인다. 나중 단계 자산이 없으면 앞 단계 자산을 읽는다(`before-release` → `before-deploy` → `before-build`). 실기기 실행을 마친 뒤에는 그 실행을 더한 근거를 `before-release` 자산으로 올린다. 업로드 직전에는 자산을 다시 조회한다.
+기록 커밋이 검수 SHA를 다시 바꾸는 문제를 피하려고, 최종 후보에 대한 JSON은 소스 밖에 저장한다. 태그 릴리스는 GitHub Release에 `development-evidence.<target>.<phase>.json`을 붙인다. 여러 마켓의 근거가 같으면 `target`에 마켓을 모두 적은 `development-evidence.<phase>.json` 하나로 대신한다. 검증기는 단계마다 마켓 전용 자산을 먼저 찾고 없으면 공용 자산을 읽으며, 검증 중인 마켓이 `target`에 없으면 거절한다. 이때 앞 단계 자산으로 넘어가지 않으므로, 한 마켓만 근거가 다르면 그 단계의 마켓 전용 자산을 함께 올린다. 실기기와 실제 SDK 실행은 공용 자산에서도 실행마다 마켓을 적는다. 나중 단계 자산이 없으면 앞 단계 자산을 읽는다(`before-release` → `before-deploy` → `before-build`). 실기기 실행을 마친 뒤에는 그 실행을 더한 근거를 `before-release` 자산으로 올린다. 업로드 직전에는 자산을 다시 조회한다.
 
 ```text
-development-evidence.google-play.before-build.json
-development-evidence.google-play.before-release.json
-development-evidence.app-store.before-build.json
-development-evidence.app-store.before-release.json
+development-evidence.before-build.json                 # "target": ["google-play", "app-store"]
+development-evidence.google-play.before-release.json   # "target": "google-play"
+development-evidence.app-store.before-release.json     # "target": "app-store"
 ```
 
 ```bash
@@ -276,7 +278,7 @@ node scripts/release/verify-development-evidence.mjs \
   --target app-store --phase before-release
 ```
 
-중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. draft 목록은 push 권한 토큰에만 보이므로, 태그 없이 웹을 배포하는 Pages 호출부는 `contents: write`를 준다. 중앙 `godot-pages.yml`은 그 권한을 근거 확인 job에서만 쓴다. 이 job은 러너를 중앙이 정하고 후보 코드를 실행하지 않으며, 빌드·배포 job은 읽기 권한으로 낮춘다. 태그 실행은 `contents: read`로 충분하다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 아래 예약 작업 예외만 다르다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
+중앙 RN·Godot 마켓 workflow는 빌드·업로드 직전에, Play 승격 workflow는 승격 직전에 이 검증기를 호출한다. build-only는 빌드 전 검증만 한다. 태그 없는 build-only·웹은 `development-evidence`라는 전용 draft GitHub Release에 `development-evidence.<sourceSha>.<target>.<phase>.json` 또는 공용 `development-evidence.<sourceSha>.<phase>.json`을 붙인다. 이는 제품 버전·공개 릴리스가 아닌 검수 보관함이다. 없으면 중단하며 허용용 빈 파일을 만들지 않는다. draft 목록은 push 권한 토큰에만 보이므로, 태그 없이 웹을 배포하는 Pages 호출부는 `contents: write`를 준다. 중앙 `godot-pages.yml`은 그 권한을 근거 확인 job에서만 쓴다. 이 job은 러너를 중앙이 정하고 후보 코드를 실행하지 않으며, 빌드·배포 job은 읽기 권한으로 낮춘다. 태그 실행은 `contents: read`로 충분하다. 공개 웹 배포는 명시 dispatch 또는 tag에서만 실행하고 push-to-main은 정적 검사만 한다. 아래 예약 작업 예외만 다르다. 로컬 빌드·외부 운영 도구·Xcode Cloud도 해당 단계의 검증을 반드시 실행한다. 제품별 Xcode Cloud post-clone/pre-upload 절차에서 동일 검증기를 호출한다.
 
 `scheduledWebDeployException`은 저장소, 예약 작업 이름, 작업 브랜치 접두사를 한 쌍으로 등록한 웹 저장소에만 적용한다. 현재 등록은 `seorilabs/game-web`의 `Seori Arcade 미니게임 매일 추가 (game-web)` 하나다. 클라우드 예약 세션은 draft Release에 근거를 올리는 요청이 HTTP 403으로 거부되어 배포 직전 검증을 통과시킬 수 없으므로, 저장소 소유자가 2026-12-22 이 예외를 승인했다. 그 예약 작업이 연 PR, 곧 head 브랜치가 등록된 접두사로 시작하는 PR이 main에 병합되면 저장소 CI를 통과한 병합 커밋을 push-to-main에서 바로 공개 배포하고 개발 검수 근거와 검증기를 요구하지 않는다. push 이벤트에는 병합된 PR의 브랜치가 없으므로, 그 저장소의 배포 workflow가 병합 커밋을 만든 PR을 GitHub API로 찾아 판정하고, 판정할 수 없으면 배포하지 않는다. 독립 검수와 승인된 출시 범위는 예약 작업 지시문으로만 지킨다. 다른 병합과 명시 dispatch는 위 규칙대로 근거를 검증한다. 배포는 main 전체를 올리므로 그 사이 병합된 다른 변경도 함께 공개된다.
 
