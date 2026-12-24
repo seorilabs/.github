@@ -30,3 +30,5 @@
 | 2026-10-23 | [배포 없는 테스트 계획 v1](2026-10-23-no-release-plans/design.md) | 대화 승인, 설계 7701faa | [중앙 티켓 305](https://github.com/seorilabs/.github/issues/305) | 중앙 계약, 검증기와 CLI 테스트 |
 
 | 2026-11-10 | [Godot AIT 호출부 권한 유지](2026-11-10-ait-caller-permissions/design.md) | syous 대화 승인, 세 마켓 v1.2.1 통일 | Bloomhand #103 연계 | 중앙 L1/dev, 실제 AIT CI 조회 별도 |
+
+| 2026-12-24 | [배포 검증기 규칙 완화와 하한 결함 수정 v1 — 사람 검토 대기](2026-12-24-evidence-gate-relief/design.md) | 승인 전 | [#249](https://github.com/seorilabs/.github/issues/249) · [#362](https://github.com/seorilabs/.github/issues/362) | 구현 전 |

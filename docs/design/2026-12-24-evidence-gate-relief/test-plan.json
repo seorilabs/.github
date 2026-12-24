@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "b4b80614ad1b2d4996f650b3cd71700d57216e4f",
+  "changedFeatures": [
+    "redesign-review-completion",
+    "review-history-removal",
+    "plan-wide-floor-override",
+    "first-platform-kind-scope",
+    "v1-ci-evidence",
+    "multi-market-evidence",
+    "changed-file-tree-diff",
+    "expired-exception-removal"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": null
+}
