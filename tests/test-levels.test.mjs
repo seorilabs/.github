@@ -148,9 +148,9 @@ test('AC-5 every L3 run needs a different executor, ignoring case and spaces', (
 test('AC-6 redesign below L3 is an invalid plan', () => {
   assert.ok(errorsOf(evidence(), withPlan({ redesign: true, level: 'L2', environments: ['android'] })).some(error => error.startsWith(`TEST_PLAN_INVALID ${DESIGN}`)));
 });
-test('AC-6 redesign requires three independent rounds', () => {
+test('AC-6 redesign requires independent rounds', () => {
   const ctx = withPlan({ redesign: true, level: 'L3' });
-  assert.ok(errorsOf(evidence({ runs: [fullDev()] }), ctx).includes('THREE_UI_ROUNDS_REQUIRED'));
+  assert.ok(errorsOf(evidence({ runs: [fullDev()] }), ctx).includes('UI_REVIEW_INCOMPLETE'));
   const document = evidence({ runs: [fullDev()], reviewRounds: rounds() });
   assert.deepEqual(check(document, ctx).errors, []);
   document.reviewRounds[1].reviewer = 'author-agent';
@@ -402,10 +402,10 @@ for(const approvedAt of ['2024-02-29T04:38:00Z','2026-10-14T04:38:00Z','2026-10-
 });
 
 // native-only L3의 기기 실행과 UI 검수는 테스트 빌드 뒤, 공개 직전에 필수다.
-for(const phase of ['before-build','before-deploy'])test(`other repositories keep required native-only UI rounds: ${phase}`,()=>{const document=evidence({runs:[],reviewRounds:[]}),ctx=withPlan({level:'L3',environments:['android','ios'],redesign:true},{phase});assert.ok(errorsOf(document,ctx).includes('THREE_UI_ROUNDS_REQUIRED'));});
-for(const phase of ['before-build','before-deploy','before-release'])test(`dev-including redesign retains required UI rounds: ${phase}`,()=>{const document=evidence({runs:[],reviewRounds:[]}),ctx=withPlan({level:'L3',environments:['dev','android','ios'],redesign:true},{phase});assert.ok(errorsOf(document,ctx).includes('THREE_UI_ROUNDS_REQUIRED'));});
-test('native-only redesign still requires UI rounds and both physical full regressions before-release',()=>{const errors=errorsOf(evidence({runs:[],reviewRounds:[]}),withPlan({level:'L3',environments:['android','ios'],redesign:true},{phase:'before-release'}));assert.ok(errors.includes('THREE_UI_ROUNDS_REQUIRED'));assert.ok(errors.includes('RUN_COVERAGE android create'));assert.ok(errors.includes('RUN_COVERAGE ios create'));});
+for(const phase of ['before-build','before-deploy'])test(`other repositories keep required native-only UI rounds: ${phase}`,()=>{const document=evidence({runs:[],reviewRounds:[]}),ctx=withPlan({level:'L3',environments:['android','ios'],redesign:true},{phase});assert.ok(errorsOf(document,ctx).includes('UI_REVIEW_INCOMPLETE'));});
+for(const phase of ['before-build','before-deploy','before-release'])test(`dev-including redesign retains required UI rounds: ${phase}`,()=>{const document=evidence({runs:[],reviewRounds:[]}),ctx=withPlan({level:'L3',environments:['dev','android','ios'],redesign:true},{phase});assert.ok(errorsOf(document,ctx).includes('UI_REVIEW_INCOMPLETE'));});
+test('native-only redesign still requires UI rounds and both physical full regressions before-release',()=>{const errors=errorsOf(evidence({runs:[],reviewRounds:[]}),withPlan({level:'L3',environments:['android','ios'],redesign:true},{phase:'before-release'}));assert.ok(errors.includes('UI_REVIEW_INCOMPLETE'));assert.ok(errors.includes('RUN_COVERAGE android create'));assert.ok(errors.includes('RUN_COVERAGE ios create'));});
 test('native-only early phase still validates the independent completed rounds it records',()=>{const reviewRounds=rounds();reviewRounds[2].functional.status='blocked';assert.ok(errorsOf(evidence({runs:[],reviewRounds}),withPlan({level:'L3',environments:['android','ios'],redesign:true})).includes('UNRESOLVED_REVIEW 3-functional'));});
-test('a merged plan that still contains dev cannot defer redesign review',()=>{const ctx=withPlan({level:'L3',environments:['android','ios'],redesign:true});ctx.plans['D-2']={approved:true,plan:plan({level:'L3',environments:['dev']})};const document=evidence({runs:[],reviewRounds:[]});document.designs.push({...document.designs[0],id:'D-2'});assert.ok(errorsOf(document,ctx).includes('THREE_UI_ROUNDS_REQUIRED'));});
-for(const phase of[undefined,null,'','unknown-phase'])test(`native-only early review never authorizes invalid phase ${String(phase)}`,()=>{const ctx=withPlan({level:'L3',environments:['android'],redesign:true},{phase});const errors=errorsOf(evidence({runs:[],reviewRounds:[]}),ctx);assert.ok(errors.includes('INVALID_PHASE'));assert.ok(errors.includes('THREE_UI_ROUNDS_REQUIRED'));});
+test('a merged plan that still contains dev cannot defer redesign review',()=>{const ctx=withPlan({level:'L3',environments:['android','ios'],redesign:true});ctx.plans['D-2']={approved:true,plan:plan({level:'L3',environments:['dev']})};const document=evidence({runs:[],reviewRounds:[]});document.designs.push({...document.designs[0],id:'D-2'});assert.ok(errorsOf(document,ctx).includes('UI_REVIEW_INCOMPLETE'));});
+for(const phase of[undefined,null,'','unknown-phase'])test(`native-only early review never authorizes invalid phase ${String(phase)}`,()=>{const ctx=withPlan({level:'L3',environments:['android'],redesign:true},{phase});const errors=errorsOf(evidence({runs:[],reviewRounds:[]}),ctx);assert.ok(errors.includes('INVALID_PHASE'));assert.ok(errors.includes('UI_REVIEW_INCOMPLETE'));});
 test('native-only timing does not admit an environment outside dev/android/ios',()=>{const ctx=withPlan({level:'L3',environments:['watch'],redesign:true});assert.ok(errorsOf(evidence({runs:[],reviewRounds:[]}),ctx).some(code=>code.startsWith('TEST_PLAN_INVALID D-1')));});

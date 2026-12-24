@@ -62,7 +62,7 @@ for (const [name, mutate, error] of [
 test('mixed redesign needs three independent reviews of every UI feature plus service execution', () => {
   const f = fixture({ redesign: true }); assert.deepEqual(check(f).errors, []);
   f.document.reviewRounds = [];
-  assert.ok(check(f).errors.includes('THREE_UI_ROUNDS_REQUIRED'));
+  assert.ok(check(f).errors.includes('UI_REVIEW_INCOMPLETE'));
 });
 
 test('mixed UI reviews cannot replace a UI feature with a service feature', () => {
