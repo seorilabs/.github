@@ -14,7 +14,7 @@ test('Actions ZIP accepts JSON on API request and drops credentials on blob redi
   assert.equal(init.headers.accept,'application/octet-stream');
   return new Response(Buffer.from('exact zip bytes'));
  };
- const bytes=await githubDownload('/repos/seorilabs/betta-raising/actions/artifacts/13975726650/zip',{token:'fixture',accept:'application/vnd.github+json',fetchImpl});
+ const bytes=await githubDownload('/repos/owner/repo/actions/artifacts/1/zip',{token:'fixture',accept:'application/vnd.github+json',fetchImpl});
  assert.equal(bytes.toString(),'exact zip bytes');assert.equal(calls.length,2);
  assert.equal(calls[0].init.headers.authorization,'Bearer fixture');
 });

@@ -1,30 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { context, NOW, SHA, validEvidence } from './helpers/development-evidence-fixture.mjs';
+import { evidence, inventory, plan, run } from './helpers/test-levels-fixture.mjs';
 
-const CLI_CLOCK = new URL('./helpers/legacy-cli-clock.mjs', import.meta.url).href;
+const VERIFIER = join(process.cwd(), 'scripts/release/verify-development-evidence.mjs');
+const PLAN_PATH = 'docs/design/2026-10-14-example/test-plan.json';
 
-test('CLI preserves the one-row Xcode Cloud receipt and supports the exact build completion bound', () => {
-  const dir = mkdtempSync(join(tmpdir(),'development-evidence-receipt-'));
+test('the CLI writes one completion receipt, bounds it with --after, and hides payloads on failure', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'development-evidence-receipt-'));
+  const git = (...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', ...args], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr); return result.stdout.trim();
+  };
+  const commit = files => {
+    for (const [path, body] of Object.entries(files)) { mkdirSync(join(dir, dirname(path)), { recursive: true }); writeFileSync(join(dir, path), body); }
+    git('add', '-A'); git('commit', '-qm', 'step'); return git('rev-parse', 'HEAD');
+  };
   try {
-    const d = validEvidence(), now = Date.parse(NOW);
-    d.iterations.forEach((r,i)=> {r.plannedAt=new Date(now-(6-i)*3600000).toISOString();r.startedAt=new Date(now-(6-i)*3600000+1000).toISOString();r.completedAt=new Date(now-(6-i)*3600000+2000).toISOString();});
-    d.e2e.plannedAt=new Date(now-60000).toISOString();d.e2e.startedAt=new Date(now-40000).toISOString();d.e2e.completedAt=new Date(now-20000).toISOString();
-    const report=join(dir,'evidence.json'),inventory=join(dir,'inventory.json'),output=join(dir,'output');
-    writeFileSync(report,JSON.stringify(d));writeFileSync(inventory,JSON.stringify(context.featureInventory));
-    const args=['--import',CLI_CLOCK,'scripts/release/verify-development-evidence.mjs','--file',report,'--feature-inventory',inventory,'--repo',context.repository,'--sha',SHA,'--target',context.target,'--phase','before-deploy','--after',d.e2e.completedAt];
-    const env={...process.env,SEORI_TEST_LEGACY_CLI_NOW:NOW,GITHUB_OUTPUT:output};
-    const accepted=spawnSync(process.execPath,args,{env,encoding:'utf8'});assert.equal(accepted.status,0,accepted.stderr);
-    assert.equal(readFileSync(output,'utf8'),`completed_at=${d.e2e.completedAt}\n`);
-    const retired=spawnSync(process.execPath,args,{env:{...env,SEORI_TEST_LEGACY_CLI_NOW:'2026-10-22T00:00:00Z'},encoding:'utf8'});
-    assert.equal(retired.status,1);assert.match(retired.stderr,/EVIDENCE_V1_RETIRED/);
-    assert.equal(readFileSync(output,'utf8'),`completed_at=${d.e2e.completedAt}\n`);
-    args[args.length-1]=new Date(now-10000).toISOString();const old=spawnSync(process.execPath,args,{env,encoding:'utf8'});assert.equal(old.status,1);assert.match(old.stderr,/EVIDENCE_COMPLETION_BEFORE_BUILD/);
-    assert.equal(readFileSync(output,'utf8'),`completed_at=${d.e2e.completedAt}\n`);
-    args[args.length-1]='bad-time';assert.equal(spawnSync(process.execPath,args,{env,encoding:'utf8'}).status,1);
-  } finally {rmSync(dir,{recursive:true,force:true});}
+    git('init', '-q');
+    commit({ 'docs/qa/feature-inventory.json': JSON.stringify(inventory()), 'src/settings/screen.ts': 'v1' });
+    git('tag', 'v1.0.0');
+    const approved = commit({ [PLAN_PATH]: JSON.stringify(plan()) });
+    const sha = commit({ 'src/settings/screen.ts': 'v2' });
+    const now = Date.now(), at = ms => new Date(now - ms).toISOString();
+    const document = evidence({ sourceSha: sha, runs: [run('dev-1', 'godot-editor', ['settings'], { sourceSha: sha, plannedAt: at(60000), startedAt: at(40000), completedAt: at(20000) })] });
+    document.designs[0].approvedCommit = approved;
+    const report = join(dir, '..', `${sha}.receipt.json`), output = join(dir, 'output');
+    writeFileSync(report, JSON.stringify(document));
+    const cli = (after, candidate = sha) => spawnSync(process.execPath, [VERIFIER, '--file', report, '--repo', 'seorilabs/example', '--sha', candidate,
+      '--target', 'google-play', '--phase', 'before-deploy', '--after', after], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_ENV: '', GITHUB_OUTPUT: output } });
+    try {
+      const completedAt = document.runs[0].completedAt, receipt = `completed_at=${completedAt}\n`;
+      const accepted = cli(completedAt);
+      assert.equal(accepted.status, 0, accepted.stderr); assert.equal(readFileSync(output, 'utf8'), receipt);
+      const old = cli(at(10000));
+      assert.equal(old.status, 1); assert.match(old.stderr, /EVIDENCE_COMPLETION_BEFORE_BUILD/u);
+      assert.equal(cli('bad-time').status, 1);
+      const other = cli(completedAt, 'd'.repeat(40));
+      assert.equal(other.status, 1); assert.match(other.stderr, /CANDIDATE_MISMATCH sourceSha/u); assert.doesNotMatch(other.stderr, /approvalEvidence|example\.com/u);
+      assert.equal(readFileSync(output, 'utf8'), receipt);
+    } finally { rmSync(report, { force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

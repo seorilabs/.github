@@ -203,17 +203,6 @@ release:
     - credential-create-or-rotate
     - data-delete-or-restore
     - support-contact
-legacyEvidence:
-  schema: contracts/development-evidence-v1.schema.json
-  acceptedUntil: "2026-10-22T00:00:00Z"
-  removal: delete-v1-branch-after-acceptedUntil
-historicalReviewCoverage:
-  decisionStatus: human_exception
-  originalVerdict: preserve
-  scope: reviewed-exact-candidate-and-evidence-only
-  grantRegistry:
-    - contracts/historical-review-coverage/lizard-tycoon-1.9.0.json
-    - contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json
 autonomousImplementation:
   approvedDesignRequired: true
   missingApproval: draft-design-and-continue-next-unattempted
@@ -232,46 +221,3 @@ scheduledWebDeployException:
     seorilabs/game-web:
       name: Seori Arcade 미니게임 매일 추가 (game-web)
       branchPrefix: auto/mini-
-internalTestflightBootstrap:
-  schema: contracts/internal-testflight-bootstrap.schema.json
-  grantSchema: contracts/internal-testflight-bootstrap-grant.schema.json
-  optIn: explicit-reviewed-internal-testflight-id
-  scope: first-internal-testflight-only
-  approvalTrust: immutable-reviewed-central-grant
-  originalVerdicts: preserve
-  decisionStatus: human_exception
-  productE2eStatus: blocked
-  maxAgeHours: 168
-  candidateLimit: 1
-  buildUploadLimit: 1
-  cloud12FailureRecovery: single-reviewed-failed12-to13-total-cloud2-upload1
-  phases: [before-build, before-deploy]
-  nativeQaWaived: false
-  publicReleaseRequires: normal-verifier-and-actual-iphone-whole-e2e
-  revocation: read-current-central-grant-every-phase
-  grantRegistry:
-    - contracts/internal-testflight-bootstrap/spiritgate-1.1.0-first-internal.json
-bettaInternalBootstrap:
-  grantSchema: contracts/betta-internal-bootstrap-grant.schema.json
-  optIn: explicit-reviewed-betta-internal-id
-  decisionStatus: human_exception
-  originalVerdicts: preserve
-  productE2eStatus: blocked
-  publicReleaseAllowed: false
-  maxAgeHours: 168
-  maxBuildsPerMarket: 2
-  maxAcceptedUploadsPerMarket: 1
-  phases: [before-build, before-deploy]
-  retryRegistry: []
-  grantRegistry:
-    - contracts/betta-internal-bootstrap/betta-0-1-0-google-first-internal.json
-    - contracts/betta-internal-bootstrap/betta-0-1-0-google-first-internal-r1.json
-    - contracts/betta-internal-bootstrap/betta-0-1-0-existing-aab-upload-only.json
-    - contracts/betta-internal-bootstrap/betta-0-1-0-existing-aab-upload-only-preflight-r1.json
-    - contracts/betta-internal-bootstrap/betta-0-1-0-apple-first-internal.json
-    - contracts/betta-internal-bootstrap/betta-0-1-1-apple-sdk-download-recovery.json
-    - contracts/betta-internal-bootstrap/betta-0-1-1-existing-ipa-upload-only.json
-    - contracts/betta-internal-bootstrap/betta-0-1-2-google-drawer-fit.json
-    - contracts/betta-internal-bootstrap/betta-0-1-2-apple-drawer-fit.json
-    - contracts/betta-internal-bootstrap/betta-0-1-2-google-artifact-upload.json
-    - contracts/betta-internal-bootstrap/betta-0-1-2-apple-artifact-upload.json

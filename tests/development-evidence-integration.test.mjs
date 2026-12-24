@@ -7,14 +7,16 @@ import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { parse } from 'yaml';
 import { verifyReleaseDevelopmentEvidence, validateDevelopmentEvidence } from '../scripts/release/verify-development-evidence.mjs';
-import { SHA, NOW, context, validEvidence } from './helpers/development-evidence-fixture.mjs';
+import { APPROVED, SHA, context, evidence, inventory, plan, run } from './helpers/test-levels-fixture.mjs';
 
-const CLI_CLOCK = new URL('./helpers/legacy-cli-clock.mjs', import.meta.url).href;
-
+const PLAN_PATH = 'docs/design/2026-10-14-example/test-plan.json';
+const BASE = 'e'.repeat(40);
 const reply = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
-function fakeGitHub({ evidence = validEvidence(), missing = false, status = 200, duplicate = false, paginated = false, tag = 'v1.0.0', phase = 'before-build', extra = [], archives } = {}) {
+const encoded = value => { const text = JSON.stringify(value); return { encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') }; };
+function fakeGitHub({ document = evidence(), testPlan = plan(), missing = false, status = 200, duplicate = false, paginated = false, tag = 'v1.0.0', phase = 'before-build', extra = [], archives,
+  compare = { status: 'ahead', files: [{ filename: 'src/create/form.ts' }] }, baselineKnown = true } = {}) {
   const calls = [];
-  const name = tag === 'development-evidence' ? `development-evidence.${SHA}.apps-in-toss.${phase}.json` : `development-evidence.apps-in-toss.${phase}.json`;
+  const name = tag === 'development-evidence' ? `development-evidence.${SHA}.google-play.${phase}.json` : `development-evidence.google-play.${phase}.json`;
   const asset = { id: 20, name, size: 10000 };
   const fetchImpl = async url => {
     calls.push(url);
@@ -24,69 +26,55 @@ function fakeGitHub({ evidence = validEvidence(), missing = false, status = 200,
     if (url.includes('/releases?per_page=')) return reply(archives ?? [{ id: 9, tag_name: 'v0.9.0', draft: false }, { id: 10, tag_name: 'development-evidence', draft: true }]);
     if (url.includes('/releases/10/assets?') && paginated && !url.includes('page=2')) return reply([], 200, { link: '<https://api.github.com/repos/seorilabs/example/releases/10/assets?page=2>; rel="next"' });
     if (url.includes('/releases/10/assets?')) return reply(missing ? [] : duplicate ? [asset, asset] : [asset, ...extra]);
-    if (url.endsWith('/releases/assets/20')) return reply(evidence);
-    if (url.includes('/contents/docs/qa/feature-inventory.json?ref=')) return reply({ encoding: 'base64', content: Buffer.from(JSON.stringify(context.featureInventory)).toString('base64') });
-    throw new Error('Unexpected URL');
+    if (url.endsWith('/releases/assets/20')) return reply(document);
+    if (url.endsWith(`feature-inventory.json?ref=${BASE}`) && !baselineKnown) return reply({ message: 'Not Found' }, 404);
+    if (url.includes('/contents/docs/qa/feature-inventory.json?ref=')) return reply(encoded(inventory()));
+    if (url.endsWith(`/compare/${APPROVED}...${SHA}`)) return reply({ status: 'ahead' });
+    if (url.endsWith(`/contents/${PLAN_PATH}?ref=${APPROVED}`)) return reply(encoded(testPlan));
+    if (url.endsWith(`/compare/v1.0.0...${SHA}`)) return reply({ status: 'ahead', files: [{ filename: 'src/settings/screen.ts' }] });
+    if (url.endsWith(`/compare/${BASE}...${SHA}`)) return baselineKnown ? reply(compare) : reply({ message: 'Not Found' }, 404);
+    throw new Error(`Unexpected URL ${url}`);
   };
   return { calls, fetchImpl };
 }
+const verify = (api, changes = {}) => verifyReleaseDevelopmentEvidence({ ...context(), tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl, ...changes });
+
 test('Release verifier reads paginated assets and the exact candidate report', async () => {
   const api = fakeGitHub({ paginated: true });
-  const result = await verifyReleaseDevelopmentEvidence({ ...context, tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl });
-  assert.equal(result.ok, true); assert.equal(result.assetId, 20); assert.equal(api.calls.length, 5);
-});
-for (const target of ['google-play', 'app-store']) for (const phase of ['before-build', 'before-deploy']) {
-  test(`closed Jomul v1.1.2 submission exception requires normal evidence for ${target} ${phase}`, async () => {
-    const api = fakeGitHub({ missing: true });
-    await assert.rejects(verifyReleaseDevelopmentEvidence({
-      repository: 'seorilabs/jomul', tag: 'v1.1.2', sourceSha: '975d2e8c555bcb43f37a9034c881bfb17574cfea',
-      target, phase, now: '2026-10-13T10:00:00Z', token: 'fixture-token', fetchImpl: api.fetchImpl,
-    }), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING/);
-    assert.equal(api.calls.length, 2);
-  });
-}
-test('SHA-keyed draft evidence supports untagged development builds', async () => {
-  const api = fakeGitHub({ tag: 'development-evidence' });
-  assert.equal((await verifyReleaseDevelopmentEvidence({ ...context, tag: 'development-evidence', token: 'fixture-token', fetchImpl: api.fetchImpl })).ok, true);
+  const result = await verify(api);
+  assert.equal(result.ok, true); assert.equal(result.assetId, 20);
+  assert.equal(api.calls.filter(url => url.includes('/releases/10/assets?')).length, 2);
 });
 test('draft evidence archive is found from the release list because tag lookup never returns drafts', async () => {
   const api = fakeGitHub({ tag: 'development-evidence' });
-  const result = await verifyReleaseDevelopmentEvidence({ ...context, tag: 'development-evidence', token: 'fixture-token', fetchImpl: api.fetchImpl });
-  assert.equal(result.assetId, 20);
+  const result = await verify(api, { tag: 'development-evidence' });
+  assert.equal(result.ok, true); assert.equal(result.assetId, 20);
   assert.ok(api.calls.some(url => url.includes('/releases?per_page=')));
   assert.ok(!api.calls.some(url => url.includes('/releases/tags/development-evidence')));
 });
 for (const [name, archives] of [['no draft archive', [{ id: 9, tag_name: 'v0.9.0', draft: false }]], ['a published archive', [{ id: 10, tag_name: 'development-evidence', draft: false }]], ['two draft archives', [{ id: 10, tag_name: 'development-evidence', draft: true }, { id: 11, tag_name: 'development-evidence', draft: true }]]]) {
   test(`draft evidence lookup stops on ${name}`, async () => {
     const api = fakeGitHub({ tag: 'development-evidence', archives });
-    await assert.rejects(verifyReleaseDevelopmentEvidence({ ...context, tag: 'development-evidence', token: 'fixture-token', fetchImpl: api.fetchImpl }), /DEVELOPMENT_EVIDENCE_ARCHIVE/);
+    await assert.rejects(verify(api, { tag: 'development-evidence' }), /DEVELOPMENT_EVIDENCE_ARCHIVE/);
   });
 }
-for (const [name, options] of [['missing report', { missing: true }], ['duplicate report', { duplicate: true }], ['denied readback', { status: 403 }], ['missing release', { status: 404 }], ['invalid JSON document', { evidence: {} }]]) {
+for (const [name, options] of [['missing report', { missing: true }], ['duplicate report', { duplicate: true }], ['denied readback', { status: 403 }], ['missing release', { status: 404 }], ['invalid JSON document', { document: {} }]]) {
   test(`Release verifier stops on ${name}`, async () => {
-    const api = fakeGitHub(options);
-    await assert.rejects(verifyReleaseDevelopmentEvidence({ ...context, tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl }));
+    await assert.rejects(verify(fakeGitHub(options)));
   });
 }
-test('changed configuration stops verification', () => {
-  assert.equal(validateDevelopmentEvidence(validEvidence(), { ...context, configurationFingerprint: 'd'.repeat(64) }).ok, false);
-});
 test('before-deploy reads the build report when no separate deploy report exists', async () => {
   for (const tag of ['v1.0.0', 'development-evidence']) {
-    const api = fakeGitHub({ tag });
-    const result = await verifyReleaseDevelopmentEvidence({ ...context, phase: 'before-deploy', tag, token: 'fixture-token', fetchImpl: api.fetchImpl });
+    const result = await verify(fakeGitHub({ tag }), { tag, phase: 'before-deploy' });
     assert.equal(result.ok, true); assert.equal(result.assetId, 20);
   }
 });
 test('a separate deploy report takes precedence over the build report', async () => {
-  const deploy = validEvidence(); deploy.e2e.phase = 'before-deploy';
-  const api = fakeGitHub({ phase: 'before-deploy', evidence: deploy, extra: [{ id: 21, name: 'development-evidence.apps-in-toss.before-build.json', size: 10000 }] });
-  const result = await verifyReleaseDevelopmentEvidence({ ...context, phase: 'before-deploy', tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl });
-  assert.equal(result.assetId, 20);
+  const api = fakeGitHub({ phase: 'before-deploy', extra: [{ id: 21, name: 'development-evidence.google-play.before-build.json', size: 10000 }] });
+  assert.equal((await verify(api, { phase: 'before-deploy' })).assetId, 20);
 });
 test('the build gate never falls back to a deploy report', async () => {
-  const api = fakeGitHub({ phase: 'before-deploy' });
-  await assert.rejects(verifyReleaseDevelopmentEvidence({ ...context, phase: 'before-build', tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl }), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING/u);
+  await assert.rejects(verify(fakeGitHub({ phase: 'before-deploy' })), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING/u);
 });
 test('development policy and example compile under strict JSON Schema', () => {
   const validator = new Ajv2020().compile(JSON.parse(readFileSync('contracts/development-workflow.schema.json', 'utf8')));
@@ -101,56 +89,17 @@ test('development policy and example compile under strict JSON Schema', () => {
     changes: { 'v1.4.0': ['src/adapters/purchase/billing.ts'] } };
   assert.deepEqual(validateDevelopmentEvidence(example, exampleContext).errors, []);
 });
-test('actual CLI exits nonzero for a mismatched final candidate without printing payloads', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'development-evidence-cli-'));
-  try {
-    const path = join(dir, 'evidence.json'), d = validEvidence(), now = Date.parse(NOW);
-    d.e2e.plannedAt = new Date(now - 60000).toISOString(); d.e2e.startedAt = new Date(now - 40000).toISOString(); d.e2e.completedAt = new Date(now - 20000).toISOString();
-    d.iterations.forEach((r, i) => {
-      r.plannedAt = new Date(now - (6-i) * 3600000).toISOString();
-      r.startedAt = new Date(now - (6-i) * 3600000 + 1000).toISOString();
-      r.completedAt = new Date(now - (6-i) * 3600000 + 2000).toISOString();
-    });
-    writeFileSync(path, JSON.stringify(d));
-    const inventoryPath = join(dir, 'feature-inventory.json'); writeFileSync(inventoryPath, JSON.stringify(context.featureInventory));
-    const args = ['--import', CLI_CLOCK, 'scripts/release/verify-development-evidence.mjs', '--file', path, '--feature-inventory', inventoryPath, '--repo', context.repository, '--sha', SHA, '--target', context.target, '--phase', context.phase];
-    const env = { ...process.env, SEORI_TEST_LEGACY_CLI_NOW: NOW, GITHUB_ENV: '', GITHUB_OUTPUT: '' };
-    const good = spawnSync(process.execPath, args, { encoding: 'utf8', env });
-    assert.equal(good.status, 0, good.stderr);
-    args[args.indexOf('--sha')+1] = 'd'.repeat(40);
-    const bad = spawnSync(process.execPath, args, { encoding: 'utf8', env });
-    assert.equal(bad.status, 1); assert.match(bad.stderr, /CANDIDATE_MISMATCH/u); assert.doesNotMatch(bad.stderr, /fixture-token|approvalEvidence/u);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
 
 // 이어받기 기준 SHA부터 후보까지의 변경 파일과 그 시점 기능 목록을 Release 검증과 로컬 CLI가 같은 기준으로 읽는다.
-const BASE = 'e'.repeat(40);
-const foundationInventory = { schemaVersion: 1, features: [
-  { id: 'create', core: true }, { id: 'settings', core: false },
-  { id: 'purchase', core: true, foundation: true, paths: ['src/purchase/**'] },
-] };
-function carriedEvidence(sourceSha = SHA, baselineSha = BASE) {
-  const d = validEvidence(); d.sourceSha = sourceSha; d.e2e.sourceSha = sourceSha;
-  d.iterations.forEach(round => { round.sourceSha = sourceSha; });
-  d.features.push({ id: 'purchase', core: true });
-  d.carriedForward = [{ featureId: 'purchase', baselineSha, verifiedAt: '2026-10-01T00:00:00Z', evidence: ['https://example.com/device-purchase'] }];
-  return d;
-}
-function fakeCompareGitHub({ compare = { status: 'ahead', files: [{ filename: 'src/create/form.ts' }] }, baselineKnown = true } = {}) {
-  const base = fakeGitHub({ evidence: carriedEvidence() });
-  const fetchImpl = async url => {
-    if (url.includes(`/compare/${BASE}...${SHA}`)) { base.calls.push(url); return baselineKnown ? reply(compare) : reply({ message: 'Not Found' }, 404); }
-    if (url.endsWith(`feature-inventory.json?ref=${BASE}`) && !baselineKnown) { base.calls.push(url); return reply({ message: 'Not Found' }, 404); }
-    if (url.includes('/contents/docs/qa/feature-inventory.json?ref=')) { base.calls.push(url); return reply({ encoding: 'base64', content: Buffer.from(JSON.stringify(foundationInventory)).toString('base64') }); }
-    return base.fetchImpl(url);
-  };
-  return { calls: base.calls, fetchImpl };
-}
-const verifyCarried = api => verifyReleaseDevelopmentEvidence({ ...context, tag: 'v1.0.0', token: 'fixture-token', fetchImpl: api.fetchImpl });
+const carriedDocument = (changes = {}, baselineSha = BASE) => evidence({
+  runs: [run('dev-full', 'godot-editor', ['create', 'settings', 'store', 'ads'], { executor: 'review-agent' })],
+  carriedForward: [{ featureId: 'purchase', baselineSha, verifiedAt: '2026-10-01T00:00:00Z', evidence: ['https://example.com/device-purchase'] }],
+  ...changes,
+});
+const carriedGitHub = (options = {}) => fakeGitHub({ document: carriedDocument(), testPlan: plan({ level: 'L3' }), ...options });
 test('Release verifier carries an unaffected foundation feature forward from the compared baseline', async () => {
-  const api = fakeCompareGitHub();
-  assert.equal((await verifyCarried(api)).ok, true);
-  assert.ok(api.calls.some(url => url.includes(`/compare/${BASE}...${SHA}`)));
+  const api = carriedGitHub();
+  assert.equal((await verify(api)).ok, true);
   assert.ok(api.calls.some(url => url.endsWith(`feature-inventory.json?ref=${BASE}`)));
   assert.ok(api.calls.some(url => url.endsWith(`/compare/${BASE}...${SHA}`)));
 });
@@ -160,61 +109,61 @@ for (const [name, compare, error] of [
   ['a truncated comparison', { status: 'ahead', files: Array.from({ length: 300 }, (_, i) => ({ filename: `src/create/${i}.ts` })) }, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u],
 ]) {
   test(`Release verifier reruns the foundation feature for ${name}`, async () => {
-    await assert.rejects(verifyCarried(fakeCompareGitHub({ compare })), error);
+    await assert.rejects(verify(carriedGitHub({ compare })), error);
   });
 }
 test('Release verifier reruns the foundation feature when the baseline commit is unknown', async () => {
-  await assert.rejects(verifyCarried(fakeCompareGitHub({ baselineKnown: false })), /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u);
+  await assert.rejects(verify(carriedGitHub({ baselineKnown: false })), /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u);
 });
 test('local CLI compares the baseline with git in the product repository', () => {
   const dir = mkdtempSync(join(tmpdir(), 'development-evidence-carry-'));
   const git = (...args) => {
-    const run = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', ...args], { cwd: dir, encoding: 'utf8' });
-    assert.equal(run.status, 0, run.stderr); return run.stdout.trim();
+    const result = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', ...args], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr); return result.stdout.trim();
   };
-  const commit = (path, body) => { mkdirSync(join(dir, dirname(path)), { recursive: true }); writeFileSync(join(dir, path), body); git('add', '-A'); git('commit', '-qm', path); return git('rev-parse', 'HEAD'); };
+  const write = (path, body) => { mkdirSync(join(dir, dirname(path)), { recursive: true }); writeFileSync(join(dir, path), body); };
+  const commit = (path, body) => { write(path, body); git('add', '-A'); git('commit', '-qm', path); return git('rev-parse', 'HEAD'); };
   try {
     git('init', '-q');
-    mkdirSync(join(dir, 'docs/qa'), { recursive: true });
-    writeFileSync(join(dir, 'docs/qa/feature-inventory.json'), JSON.stringify(foundationInventory));
-    const baseline = commit('src/purchase/a.ts', 'v1');
+    write('docs/qa/feature-inventory.json', JSON.stringify(inventory()));
+    write('src/purchase/a.ts', 'v1');
+    const approved = commit(PLAN_PATH, JSON.stringify(plan({ level: 'L3' })));
+    git('tag', 'v1.0.0');
     const unaffected = commit('src/create/form.ts', 'v1');
     const affected = commit('src/purchase/a.ts', 'v2');
     git('reset', '-q', '--hard', unaffected);
     const nonAscii = commit('src/purchase/결제.ts', 'v1');
     git('reset', '-q', '--hard', unaffected);
-    for (let i = 0; i < 300; i += 1) writeFileSync(join(dir, `src/create/${i}.ts`), 'v1');
+    for (let i = 0; i < 300; i += 1) write(`src/create/${i}.ts`, 'v1');
     const large = commit('src/create/last.ts', 'v1');
     git('reset', '-q', '--hard', unaffected);
-    for (let i = 0; i < 150; i += 1) writeFileSync(join(dir, `src/create/r${i}.ts`), `r${i}`);
+    for (let i = 0; i < 150; i += 1) write(`src/create/r${i}.ts`, `r${i}`);
     const renameBaseline = commit('src/create/r-last.ts', 'r-last');
     mkdirSync(join(dir, 'src/create/moved'), { recursive: true });
     for (let i = 0; i < 150; i += 1) git('mv', `src/create/r${i}.ts`, `src/create/moved/r${i}.ts`);
     const renamed = commit('src/create/r-last.ts', 'r-last-2');
-    const run = (sha, from = baseline) => {
-      const d = carriedEvidence(sha, from), now = Date.parse(NOW);
-      d.carriedForward[0].verifiedAt = new Date(now - 7200000).toISOString();
-      d.e2e.plannedAt = new Date(now - 60000).toISOString(); d.e2e.startedAt = new Date(now - 40000).toISOString(); d.e2e.completedAt = new Date(now - 20000).toISOString();
-      d.iterations.forEach((r, i) => {
-        r.plannedAt = new Date(now - (6-i) * 3600000).toISOString();
-        r.startedAt = new Date(now - (6-i) * 3600000 + 1000).toISOString();
-        r.completedAt = new Date(now - (6-i) * 3600000 + 2000).toISOString();
-      });
-      const path = join(dir, '..', `${sha}.evidence.json`); writeFileSync(path, JSON.stringify(d));
+    const cli = (sha, from = approved) => {
+      const now = Date.now(), at = ms => new Date(now - ms).toISOString();
+      const document = carriedDocument({ sourceSha: sha, runs: [run('dev-full', 'godot-editor', ['create', 'settings', 'store', 'ads'],
+        { executor: 'review-agent', sourceSha: sha, plannedAt: at(60000), startedAt: at(40000), completedAt: at(20000) })] }, from);
+      document.carriedForward[0].verifiedAt = at(7200000);
+      document.designs[0].approvedCommit = approved;
+      const path = join(dir, '..', `${sha}.evidence.json`); writeFileSync(path, JSON.stringify(document));
       try {
-        return spawnSync(process.execPath, ['--import', CLI_CLOCK, join(process.cwd(), 'scripts/release/verify-development-evidence.mjs'), '--file', path, '--repo', context.repository, '--sha', sha, '--target', context.target, '--phase', context.phase], { cwd: dir, encoding: 'utf8', env: { ...process.env, SEORI_TEST_LEGACY_CLI_NOW: NOW, GITHUB_ENV: '', GITHUB_OUTPUT: '' } });
+        return spawnSync(process.execPath, [join(process.cwd(), 'scripts/release/verify-development-evidence.mjs'), '--file', path, '--repo', 'seorilabs/example', '--sha', sha,
+          '--target', 'google-play', '--phase', 'before-build'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_ENV: '', GITHUB_OUTPUT: '' } });
       } finally { rmSync(path, { force: true }); }
     };
-    const good = run(unaffected);
+    const good = cli(unaffected);
     assert.equal(good.status, 0, good.stderr);
     for (const sha of [affected, nonAscii]) {
-      const bad = run(sha);
+      const bad = cli(sha);
       assert.equal(bad.status, 1); assert.match(bad.stderr, /CARRY_FORWARD_AFFECTED purchase/u);
     }
-    const truncated = run(large);
+    const truncated = cli(large);
     assert.equal(truncated.status, 1); assert.match(truncated.stderr, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u);
     // Release compare처럼 이름 변경은 한 건으로 센다(151건 < 300).
-    const renames = run(renamed, renameBaseline);
+    const renames = cli(renamed, renameBaseline);
     assert.equal(renames.status, 0, renames.stderr);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

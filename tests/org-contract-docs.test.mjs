@@ -19,7 +19,6 @@ const JSON_SCHEMAS = [
   "contracts/app.schema.json",
   "contracts/development-workflow.schema.json",
   "contracts/development-evidence.schema.json",
-  "contracts/development-evidence-v1.schema.json",
   "contracts/test-plan.schema.json",
   "contracts/autonomous-issue-policy.schema.json",
   "contracts/credential-consumer.schema.json",

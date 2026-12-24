@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateDevelopmentEvidence } from '../scripts/release/verify-development-evidence.mjs';
 import { ALL_FEATURES, DESIGN, context, evidence, plan, rounds, run } from './helpers/test-levels-fixture.mjs';
-import { validEvidence as legacyEvidence, context as legacyContext } from './helpers/development-evidence-fixture.mjs';
 
 // Synthetic contract inputs only; not product execution or fabricated product approval.
 const interruption = () => ({
@@ -91,13 +90,6 @@ test('normal v2 reports without interruption retain their existing behavior', ()
   const f=fixture();f.document.reviewRounds=rounds(ALL_FEATURES);f.document.additionalIterationApproval=null;
   assert.equal(check(f).ok,true,JSON.stringify(check(f)));
 });
-test('v1 cannot consume the interruption extension', () => {
-  const ctx={...legacyContext,now:'2026-10-14T06:00:00Z'};
-  assert.equal(validateDevelopmentEvidence(legacyEvidence(),ctx).ok,true);
-  const d=legacyEvidence();d.iterations[0].interruption=interruption();
-  assert.equal(validateDevelopmentEvidence(d,ctx).ok,false);
-});
-
 const historyFixture = () => {
   const f=fixture();
   f.document.reviewRounds.forEach(r=>r.number+=7);
