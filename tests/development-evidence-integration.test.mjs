@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -13,8 +13,18 @@ const PLAN_PATH = 'docs/design/2026-10-14-example/test-plan.json';
 const BASE = 'e'.repeat(40);
 const reply = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const encoded = value => { const text = JSON.stringify(value); return { encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') }; };
+// 트리 응답: 숫자는 HTTP 상태, 객체는 { 경로: blob SHA 또는 하위 트리 이름 }. `truncated`면 재귀 응답이 잘린 것으로 돌려준다.
+function replyTree(value, recursive) {
+  if (value === undefined) return reply({ message: 'Not Found' }, 404);
+  if (typeof value === 'number') return reply({ message: 'failure' }, value);
+  const { truncated = false, always = false, entries } = value;
+  return reply({ truncated: always || (truncated && recursive), tree: Object.entries(entries).map(([path, sha]) => {
+    const folder = String(sha).startsWith('tree-');
+    return { path, sha, mode: folder ? '040000' : '100644', type: folder ? 'tree' : 'blob' };
+  }) });
+}
 function fakeGitHub({ document = evidence(), testPlan = plan(), missing = false, status = 200, duplicate = false, paginated = false, tag = 'v1.0.0', phase = 'before-build', extra = [], archives,
-  compare = { status: 'ahead', files: [{ filename: 'src/create/form.ts' }] }, baselineKnown = true } = {}) {
+  compare = { status: 'ahead', files: [{ filename: 'src/create/form.ts' }] }, trees = {}, baselineKnown = true } = {}) {
   const calls = [];
   const name = tag === 'development-evidence' ? `development-evidence.${SHA}.google-play.${phase}.json` : `development-evidence.google-play.${phase}.json`;
   const asset = { id: 20, name, size: 10000 };
@@ -33,6 +43,8 @@ function fakeGitHub({ document = evidence(), testPlan = plan(), missing = false,
     if (url.endsWith(`/contents/${PLAN_PATH}?ref=${APPROVED}`)) return reply(encoded(testPlan));
     if (url.endsWith(`/compare/v1.0.0...${SHA}`)) return reply({ status: 'ahead', files: [{ filename: 'src/settings/screen.ts' }] });
     if (url.endsWith(`/compare/${BASE}...${SHA}`)) return baselineKnown ? reply(compare) : reply({ message: 'Not Found' }, 404);
+    const tree = url.match(/\/git\/trees\/([^?]+)(\?recursive=1)?$/u);
+    if (tree) return replyTree(trees[tree[1]], Boolean(tree[2]));
     throw new Error(`Unexpected URL ${url}`);
   };
   return { calls, fetchImpl };
@@ -105,11 +117,45 @@ test('Release verifier carries an unaffected foundation feature forward from the
 });
 for (const [name, compare, error] of [
   ['a renamed purchase file', { status: 'ahead', files: [{ filename: 'src/billing/a.ts', previous_filename: 'src/purchase/a.ts' }] }, /CARRY_FORWARD_AFFECTED purchase/u],
-  ['a baseline that is not an ancestor', { status: 'diverged', files: [] }, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u],
-  ['a truncated comparison', { status: 'ahead', files: Array.from({ length: 300 }, (_, i) => ({ filename: `src/create/${i}.ts` })) }, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u],
 ]) {
   test(`Release verifier reruns the foundation feature for ${name}`, async () => {
     await assert.rejects(verify(carriedGitHub({ compare })), error);
+  });
+}
+// compare가 답하지 못하면 두 커밋의 트리를 비교한다(#362).
+const manyFiles = { status: 'ahead', files: Array.from({ length: 300 }, (_, i) => ({ filename: `src/create/${i}.ts` })) };
+const flat = purchase => ({ entries: { 'docs': 'tree-docs', 'src/create/form.ts': `create-${purchase}`, 'src/purchase/a.ts': purchase } });
+for (const [name, compare] of [['a truncated comparison', manyFiles], ['a baseline that is not an ancestor', { status: 'diverged', files: [] }]]) {
+  test(`Release verifier compares both trees for ${name}`, async () => {
+    const same = carriedGitHub({ compare, trees: { [BASE]: { entries: { 'src/purchase/a.ts': 'x', 'src/create/form.ts': '1' } }, [SHA]: { entries: { 'src/purchase/a.ts': 'x', 'src/create/form.ts': '2' } } } });
+    assert.equal((await verify(same)).ok, true);
+    for (const after of [{ 'src/purchase/a.ts': 'y' }, {}, { 'src/moved/a.ts': 'x' }]) {
+      const trees = { [BASE]: { entries: { 'src/purchase/a.ts': 'x' } }, [SHA]: { entries: after } };
+      await assert.rejects(verify(carriedGitHub({ compare, trees })), /CARRY_FORWARD_AFFECTED purchase/u, JSON.stringify(after));
+    }
+  });
+}
+test('a truncated tree is read folder by folder, only where the hashes differ', async () => {
+  const trees = purchase => ({
+    [BASE]: { truncated: true, entries: { docs: 'tree-docs', src: 'tree-src-1', 'gone': 'tree-gone' } },
+    [SHA]: { truncated: true, entries: { docs: 'tree-docs', src: 'tree-src-2' } },
+    'tree-gone': { entries: { 'old.txt': '1' } },
+    'tree-src-1': { truncated: true, entries: { create: 'tree-create-1', purchase: 'tree-purchase-1' } },
+    'tree-src-2': { truncated: true, entries: { create: 'tree-create-2', purchase: `tree-purchase-${purchase}` } },
+    'tree-create-1': { entries: { 'a.ts': '1' } }, 'tree-create-2': { entries: { 'a.ts': '2' } },
+    'tree-purchase-1': { entries: { 'a.ts': '1' } }, 'tree-purchase-2': { entries: { 'a.ts': '2' } },
+  });
+  const unaffected = carriedGitHub({ compare: manyFiles, trees: trees(1) });
+  assert.equal((await verify(unaffected)).ok, true);
+  assert.equal(unaffected.calls.some(url => /trees\/tree-(docs|purchase)/u.test(url)), false);
+  await assert.rejects(verify(carriedGitHub({ compare: manyFiles, trees: trees(2) })), /CARRY_FORWARD_AFFECTED purchase/u);
+});
+for (const [name, trees] of [
+  ['a denied tree', { [BASE]: 403, [SHA]: flat('x') }], ['a failed tree', { [BASE]: 502, [SHA]: flat('x') }],
+  ['a missing candidate tree', { [BASE]: flat('x') }], ['a folder listing that stays truncated', { [BASE]: { ...flat('x'), always: true }, [SHA]: flat('y') }],
+]) {
+  test(`Release verifier stops on ${name} instead of guessing`, async () => {
+    await assert.rejects(verify(carriedGitHub({ compare: manyFiles, trees })), error => !/CARRY_FORWARD/u.test(error.message));
   });
 }
 test('Release verifier reruns the foundation feature when the baseline commit is unknown', async () => {
@@ -140,7 +186,7 @@ test('local CLI compares the baseline with git in the product repository', () =>
     for (let i = 0; i < 150; i += 1) write(`src/create/r${i}.ts`, `r${i}`);
     const renameBaseline = commit('src/create/r-last.ts', 'r-last');
     mkdirSync(join(dir, 'src/create/moved'), { recursive: true });
-    for (let i = 0; i < 150; i += 1) git('mv', `src/create/r${i}.ts`, `src/create/moved/r${i}.ts`);
+    for (let i = 0; i < 150; i += 1) renameSync(join(dir, `src/create/r${i}.ts`), join(dir, `src/create/moved/r${i}.ts`));
     const renamed = commit('src/create/r-last.ts', 'r-last-2');
     const cli = (sha, from = approved) => {
       const now = Date.now(), at = ms => new Date(now - ms).toISOString();
@@ -160,10 +206,14 @@ test('local CLI compares the baseline with git in the product repository', () =>
       const bad = cli(sha);
       assert.equal(bad.status, 1); assert.match(bad.stderr, /CARRY_FORWARD_AFFECTED purchase/u);
     }
-    const truncated = cli(large);
-    assert.equal(truncated.status, 1); assert.match(truncated.stderr, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u);
-    // Release compare처럼 이름 변경은 한 건으로 센다(151건 < 300).
-    const renames = cli(renamed, renameBaseline);
-    assert.equal(renames.status, 0, renames.stderr);
+    // 300개를 넘거나 기준이 조상이 아니어도 두 커밋을 직접 비교한다(#362).
+    for (const [sha, from] of [[large, approved], [renamed, renameBaseline], [renamed, large]]) {
+      const result = cli(sha, from);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const moved = cli(renamed, nonAscii);
+    assert.equal(moved.status, 1); assert.match(moved.stderr, /CARRY_FORWARD_AFFECTED purchase/u);
+    const missing = cli(large, 'f'.repeat(40));
+    assert.equal(missing.status, 1); assert.match(missing.stderr, /CARRY_FORWARD_DIFF_UNAVAILABLE purchase/u);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { githubDownload, githubJson, githubPaginate, resolveToken } from '../github-rest.mjs';
 import { carriedForwardFeatures } from './carry-forward.mjs';
+import { git, localChangedFiles, remoteChangedFiles, unlessMissing } from './changed-files.mjs';
 import { computeFloor, DEVICE_ENVIRONMENTS, environmentOf, highestLevel, mergeTestPlans, policy, RELEASE_ONLY_TARGETS,
   testPlanProblems, validInventory } from './test-plan.mjs';
 
@@ -12,8 +12,6 @@ const schema = JSON.parse(readFileSync(new URL('../../contracts/development-evid
 const checkSchema = new Ajv2020({ allErrors: true }).compile(schema);
 const MAX_RUN_AGE_MS = policy.runs.maxAgeHours * 60 * 60 * 1000;
 const ROUNDS = policy.redesignReview.rounds;
-// compare API는 변경 파일을 최대 300개만 준다. 300개면 잘렸을 수 있으므로 판정 불가로 보고, 로컬 git 비교도 같은 기준을 쓴다.
-const COMPARE_FILE_LIMIT = policy.floors.compareFileLimit;
 const INVENTORY_PATH = policy.runs.featureInventory;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PHASES = Object.keys(policy.phases).filter(key => key.startsWith('before-'));
@@ -24,7 +22,6 @@ const PLAN_PATH = /^docs\/design\/[^/]+\/test-plan\.json$/u;
 const CI_RUN_URL = /^https:\/\/github\.com\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\/actions\/runs\/([0-9]+)(?:\/attempts\/([0-9]+))?$/u;
 const CI_EXECUTOR = policy.runs.ciExecutor.executor;
 
-const withinCompareLimit = files => files.length < COMPARE_FILE_LIMIT ? files : null;
 const sameFolder = design => design.testPlan === `${String(design.document).split('/').slice(0, 3).join('/')}/test-plan.json`;
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -203,7 +200,7 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
 }
 
 // context.plans[designId] = { approved, plan }: approvedCommit이 후보의 조상이고 그 커밋에서 읽은 계획일 때만 approved다.
-// context.changes[baseline] = 기준 태그부터 후보까지 바뀐 파일 목록, 비교할 수 없으면 null.
+// context.changes[baseline] = 기준 태그부터 후보까지 바뀐 파일 목록, 기준 커밋을 읽을 수 없으면 null.
 export function validateDevelopmentEvidence(document, context) {
   const errors = [];
   if (!checkSchema(document)) {
@@ -376,28 +373,8 @@ async function readRemoteInventory(repository, ref, request) {
   catch { throw new Error('SOURCE_FEATURE_INVENTORY_INVALID_JSON'); }
 }
 
-// 로컬 --file 검증은 현재 저장소의 git으로 Release 검증과 같은 비교를 한다. compare API처럼 이름 변경을 한 건으로 세고
-// 전후 경로를 모두 보며, 한글 등 비ASCII 경로가 따옴표로 바뀌지 않도록 NUL 구분 출력을 읽는다.
-function parseNameStatus(output) {
-  const parts = output.split('\0');
-  const entries = [];
-  for (let i = 0; i < parts.length && parts[i];) {
-    const width = /^[RC]/u.test(parts[i]) ? 2 : 1;
-    entries.push(parts.slice(i + 1, i + 1 + width));
-    i += 1 + width;
-  }
-  return entries;
-}
-
-const git = (...args) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+// 로컬 --file 검증은 현재 저장소의 git으로 Release 검증과 같은 비교를 한다.
 const isAncestor = (ref, sourceSha) => git('merge-base', '--is-ancestor', ref, sourceSha).status === 0;
-function localChangedFiles(ref, sourceSha) {
-  const commit = git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-  if (commit.status !== 0 || !isAncestor(commit.stdout.trim(), sourceSha)) return null;
-  const diff = git('diff', '--name-status', '--find-renames', '-z', commit.stdout.trim(), sourceSha);
-  return diff.status === 0 ? withinCompareLimit(parseNameStatus(diff.stdout))?.flat() ?? null : null;
-}
-
 function readLocalContext(document, sourceSha, inventory) {
   const baselines = {}, plans = {}, changes = {}, baselineInventories = {};
   if (!SHA_PATTERN.test(sourceSha ?? '')) return { baselines, plans, changes, baselineInventories };
@@ -418,14 +395,7 @@ function readLocalContext(document, sourceSha, inventory) {
   return { baselines, plans, changes, baselineInventories };
 }
 
-// 기준 커밋·태그나 그 시점 파일이 없으면(404) 판정 불가로 두어 다시 실행하게 한다. 그 밖의 조회 실패는 그대로 멈춘다.
-const unlessMissing = error => { if (error?.status === 404) return null; throw error; };
-async function remoteChangedFiles(repository, ref, sourceSha, request) {
-  const compare = await githubJson(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${sourceSha}`, request).catch(unlessMissing);
-  const files = ['ahead', 'identical'].includes(compare?.status) && Array.isArray(compare.files) ? withinCompareLimit(compare.files) : null;
-  return files?.flatMap(f => [f.filename, f.previous_filename].filter(Boolean)) ?? null;
-}
-
+// 기준 커밋·태그나 그 시점 파일이 없으면(404) 읽을 수 없는 기준으로 둔다. 그 밖의 조회 실패는 그대로 멈춘다.
 async function readRemoteContext(document, repository, sourceSha, request, inventory) {
   const baselines = {}, plans = {}, changes = {}, baselineInventories = {};
   for (const baselineSha of baselineShas(document)) {

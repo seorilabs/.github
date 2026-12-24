@@ -11,8 +11,9 @@ const PLAN_PATH = 'docs/design/2026-10-14-example/test-plan.json';
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const encoded = value => { const text = JSON.stringify(value); return { encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') }; };
 
+const tree = files => ({ truncated: false, tree: Object.entries(files).map(([path, sha]) => ({ path, sha, mode: '100644', type: 'blob' })) });
 function fakeGitHub({ document = evidence(), testPlan = plan(), assets = ['before-build'], approval = { status: 'ahead' }, planStatus = 200,
-  baseline = { status: 'ahead', files: [{ filename: 'src/settings/screen.ts' }] }, baselineStatus = 200 } = {}) {
+  baseline = { status: 'ahead', files: [{ filename: 'src/settings/screen.ts' }] }, baselineStatus = 200, trees } = {}) {
   const calls = [];
   const fetchImpl = async url => {
     calls.push(url);
@@ -23,6 +24,8 @@ function fakeGitHub({ document = evidence(), testPlan = plan(), assets = ['befor
     if (url.endsWith(`/compare/${APPROVED}...${SHA}`)) return reply(approval);
     if (url.endsWith(`/contents/${PLAN_PATH}?ref=${APPROVED}`)) return planStatus === 200 ? reply(encoded(testPlan)) : reply({ message: 'Not Found' }, planStatus);
     if (url.endsWith(`/compare/v1.0.0...${SHA}`)) return baselineStatus === 200 ? reply(baseline) : reply({ message: 'failure' }, baselineStatus);
+    if (url.includes('/git/trees/v1.0.0?')) return trees ? reply(tree(trees[0])) : reply({ message: 'Not Found' }, 404);
+    if (url.includes(`/git/trees/${SHA}?`)) return reply(tree(trees[1]));
     throw new Error(`Unexpected URL ${url}`);
   };
   return { calls, fetchImpl };
@@ -86,7 +89,17 @@ for (const [name, options] of [
 }
 test('Release verifier treats an unknown baseline as a full regression floor', async () => {
   await assert.rejects(verify(fakeGitHub({ baselineStatus: 404 })), /TEST_LEVEL_BELOW_FLOOR regression create dev/u);
-  await assert.rejects(verify(fakeGitHub({ baseline: { status: 'diverged', files: [] } })), /TEST_LEVEL_BELOW_FLOOR regression/u);
+});
+test('Release verifier finds the real floor of a candidate that changed 300 files or left its baseline', async () => {
+  const many = { status: 'ahead', files: Array.from({ length: 300 }, (_, i) => ({ filename: `assets/${i}.png` })) };
+  const before = { 'src/settings/screen.ts': '1', 'src/purchase/a.ts': '1' };
+  for (const baseline of [many, { status: 'diverged', files: [] }]) {
+    // 전체 회귀나 관계없는 기능을 요구하지 않는다.
+    assert.equal((await verify(fakeGitHub({ baseline, trees: [before, { ...before, 'src/settings/screen.ts': '2' }] }), { phase: 'before-release' })).ok, true);
+    // compare 응답에 없던 기반 기능 변경은 실기기 하한으로 드러난다.
+    await assert.rejects(verify(fakeGitHub({ baseline, trees: [before, { 'src/settings/screen.ts': '2', 'src/purchase/a.ts': '2' }] }), { phase: 'before-release' }),
+      /TEST_LEVEL_BELOW_FLOOR foundation purchase android/u);
+  }
 });
 test('Release verifier stops on an unreadable comparison instead of guessing', async () => {
   await assert.rejects(verify(fakeGitHub({ baselineStatus: 500 })), /HTTP 500/u);

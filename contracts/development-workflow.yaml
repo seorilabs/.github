@@ -93,6 +93,7 @@ redesignReview:
     interruptedRounds: optional-interrupted-original-records-no-pass-credit-real-sequence-and-prior-approval
 floors:
   changedFiles: plan-baseline-to-candidate
+  changedFilesSource: compare-api-below-limit-else-git-tree-hashes
   featurePaths: run-feature-in-planned-environments
   foundationPaths: device-run-on-target-market-platform
   inventoryVersions:
@@ -101,13 +102,20 @@ floors:
   platformPaths: device-run-or-approved-real-native-development-on-target-market-platform
   marketPlatformPaths: v2-optional-native-market-map-with-legacy-union
   commonPlatformPaths: device-or-approved-real-native-development-of-platform-features-or-core
-  newPlatformFeature: device-or-approved-real-native-development-not-waivable
-  firstReleasePlatform: device-or-approved-real-native-development-of-platform-features-not-waivable
+  newPlatformFeature: device-or-approved-real-native-development-waivable-by-platform-kind
+  firstReleasePlatform: device-or-approved-real-native-development-of-platform-features-waivable-by-platform-kind
+  platformKinds:
+    payment: not-waivable
+    sign-in: not-waivable
+    ads: not-waivable
+    other: waivable-by-plan
+  unclassifiedPlatformKind: not-waivable
   regressionPaths: full-regression-in-planned-environments
-  unknownDiff: full-regression
+  unknownDiff: full-regression-and-every-platform-feature-device-run
   firstRelease: full-regression-not-overridable
   redesign: L3-not-overridable
   overrides: approved-plan-reason-only
+  overrideWithoutFeature: common-paths-planned-features-and-waivable-first-release-only
   raiseAfterApproval: run-more-without-new-approval
   compareFileLimit: 300
   defaultRegressionPaths:
