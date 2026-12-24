@@ -6,12 +6,12 @@ import { githubDownload, githubJson, githubPaginate, resolveToken } from '../git
 import { carriedForwardFeatures } from './carry-forward.mjs';
 import { git, localChangedFiles, remoteChangedFiles, unlessMissing } from './changed-files.mjs';
 import { computeFloor, DEVICE_ENVIRONMENTS, environmentOf, highestLevel, mergeTestPlans, policy, RELEASE_ONLY_TARGETS,
-  testPlanProblems, validInventory } from './test-plan.mjs';
+  testPlanProblems, touches, validInventory } from './test-plan.mjs';
 
 const schema = JSON.parse(readFileSync(new URL('../../contracts/development-evidence.schema.json', import.meta.url), 'utf8'));
 const checkSchema = new Ajv2020({ allErrors: true }).compile(schema);
 const MAX_RUN_AGE_MS = policy.runs.maxAgeHours * 60 * 60 * 1000;
-const ROUNDS = policy.redesignReview.rounds;
+const REVIEW = policy.redesignReview;
 const INVENTORY_PATH = policy.runs.featureInventory;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PHASES = Object.keys(policy.phases).filter(key => key.startsWith('before-'));
@@ -25,58 +25,28 @@ const CI_EXECUTOR = policy.runs.ciExecutor.executor;
 const sameFolder = design => design.testPlan === `${String(design.document).split('/').slice(0, 3).join('/')}/test-plan.json`;
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-// 알려진 최초 기록의 잘못된 판정과 시각은 보존한다. 새 검수의 통과 횟수에는 넣지 않는다.
-function checkInvalidInitialHistory(document, { ui, redesign, errors, now }) {
-  const history = document.invalidInitialReviewHistory;
-  if (!history) return { count: 0, end: 0, originalEnd: 0, correctionStart: Infinity };
-  if (!ui || !redesign) errors.push('INVALID_INITIAL_REVIEW_REQUIRES_REDESIGN');
-  let end = 0, previousReviewEnd = 0, originalEnd = 0, correctionStart = Infinity, invalid = false;
-  if (!history.reason.trim()) errors.push('INVALID_INITIAL_REVIEW_EVIDENCE_REQUIRED');
-  history.rounds.forEach(({ round, implementer, originalReportSha256, correction, evidence, resolutionEvidence }, index) => {
-    if (round.number !== index + 1) errors.push('INVALID_INITIAL_REVIEW_SEQUENCE');
-    if (round.interruption) errors.push('INVALID_INITIAL_REVIEW_INTERRUPTED');
-    if (sameName(round.reviewer, implementer)) errors.push('INVALID_INITIAL_REVIEW_INDEPENDENCE');
-    if (correction.number !== round.number || correction.sourceSha !== round.sourceSha || correction.originalReportSha256 !== originalReportSha256)
-      errors.push('INVALID_INITIAL_REVIEW_CORRECTION_MISMATCH');
-    const values = [round.plannedAt, round.startedAt, round.completedAt, correction.visualReviewCompletedAt, correction.recordedAt];
-    const parsed = values.map(Date.parse);
-    const [planned, started, completed, visual, recorded] = parsed;
-    if (parsed.some((value, i) => !Number.isFinite(value) || value > now || new Date(value).toISOString().slice(0, 19) !== values[i].slice(0, 19))
-      || recorded < Math.max(planned, started, completed, visual) || visual < started)
-      errors.push('INVALID_INITIAL_REVIEW_TIME');
-    if (!correction.reason.trim() || !evidence.some(value => value.trim()) || !correction.evidence.some(value => value.trim()))
-      errors.push('INVALID_INITIAL_REVIEW_EVIDENCE_REQUIRED');
-    const failed = [round.functional.status, round.ux.status, correction.functionalStatus, correction.uxStatus].some(status => status !== 'passed');
-    if (failed && !resolutionEvidence?.trim()) errors.push('INVALID_INITIAL_REVIEW_UNRESOLVED_CORRECTION');
-    invalid ||= failed || planned > started || started > completed || visual > completed || planned < previousReviewEnd;
-    previousReviewEnd = Math.max(previousReviewEnd, completed, visual);
-    originalEnd = Math.max(originalEnd, completed, visual);
-    correctionStart = Math.min(correctionStart, recorded);
-    end = Math.max(end, ...parsed);
-  });
-  if (!invalid) errors.push('INVALID_INITIAL_REVIEW_NO_FAILURE');
-  return { count: history.rounds.length, end, originalEnd, correctionStart };
+const aspects = round => [round.functional, round.ux];
+const passedRound = round => aspects(round).every(result => result.status === 'passed');
+const blockedRound = round => aspects(round).some(result => result.status === 'blocked');
+
+// 새 화면·UI 개편의 검수는 마지막 두 회차가 연속으로 통과했거나, 완료한 회차가 3회 이상이고 마지막이 통과했을 때 끝난다.
+// 실행하지 못한(blocked) 회차는 완료 회차와 추가 승인 계산에서 뺀다.
+function reviewComplete(rounds) {
+  const last = rounds.slice(-REVIEW.completion.consecutivePasses);
+  return rounds.length > 0 && passedRound(rounds.at(-1))
+    && ((last.length === REVIEW.completion.consecutivePasses && last.every(passedRound))
+      || rounds.filter(round => !blockedRound(round)).length >= REVIEW.completion.completedRounds);
 }
 
-// 재설계 3회 검수는 v1 회차 규칙을 그대로 쓴다. 회차를 기록했다면 횟수와 상관없이 순서·독립성·해결 여부를 확인한다.
-function checkReviewRounds(document, { redesign, coreFeatures, carried, inventoryIds, times, errors, now }) {
-  const ui = document.productKind !== 'service';
-  if (!ui && document.reviewRounds.length !== 0) errors.push('SERVICE_WITH_UI_ROUNDS');
-  const hasInterruption = document.reviewRounds.some(round => round.interruption);
-  const completeRounds = document.reviewRounds.filter(round => !round.interruption);
-  const qualifyingRounds = document.invalidInitialReviewHistory
-    ? completeRounds.filter(round => round.functional.status === 'passed' && round.ux.status === 'passed')
-    : completeRounds;
-  if (redesign && (qualifyingRounds.length < ROUNDS || coreFeatures.length === 0)) errors.push('THREE_UI_ROUNDS_REQUIRED');
-  if (hasInterruption && (!ui || !redesign)) errors.push('INTERRUPTED_REVIEW_REQUIRES_REDESIGN');
-  const invalidInitial = checkInvalidInitialHistory(document, { ui, redesign, errors, now });
-  const covered = (ids, label) => {
-    if (coreFeatures.some(id => !carried.has(id) && !ids.includes(id)) || ids.some(id => !inventoryIds.has(id))) errors.push(`FEATURE_COVERAGE ${label}`);
-  };
+// 회차를 기록했다면 재설계가 아니어도 순서·독립성·해결 여부를 확인한다.
+function checkReviewRounds(document, { redesign, coreFeatures, inventoryIds, times, errors }) {
+  const rounds = document.reviewRounds;
+  if (document.productKind === 'service' && rounds.length !== 0) errors.push('SERVICE_WITH_UI_ROUNDS');
+  if (redesign && (coreFeatures.length === 0 || !reviewComplete(rounds))) errors.push('UI_REVIEW_INCOMPLETE');
+  // 앞 회차를 근거에서 생략하면 첫 번호를 실제 번호로 적고 그 보고서를 연결한다.
+  const first = rounds[0]?.number ?? 1;
+  if (first !== 1 && !document.priorReviewReport) errors.push('PRIOR_REVIEW_REPORT_REQUIRED');
   const approvals = document.additionalIterationApprovals ?? [document.additionalIterationApproval].filter(Boolean);
-  const approvedBefore = (round, after = null) => approvals.some(approval => approval.maxRound >= round.number
-    && Number.isFinite(Date.parse(approval.approvedAt)) && Date.parse(approval.approvedAt) <= Date.parse(round.plannedAt)
-    && (after === null || Date.parse(approval.approvedAt) >= after));
   if (document.additionalIterationApprovals) {
     if (new Set(approvals.map(approval => approval.maxRound)).size !== approvals.length) errors.push('DUPLICATE additional-iteration-approval-maxRound');
     if (approvals.some(approval => {
@@ -84,123 +54,39 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
       return !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 19) !== approval.approvedAt.slice(0, 19);
     })) errors.push('INVALID_ADDITIONAL_ITERATION_APPROVAL_TIME');
   }
-  // Incomplete original attempts retain their verdicts and count toward the cap,
-  // but never satisfy any of the three complete reviews required by a redesign.
-  const history = document.reviewHistoryRecovery?.attempts ?? [];
-  if (document.reviewHistoryRecovery && (!ui || !redesign)) errors.push('REVIEW_RECOVERY_REQUIRES_REDESIGN');
-  if (history.length && !history.some(r => r.sourceSha === null || r.plannedAt === null || r.startedAt === null)) errors.push('REVIEW_RECOVERY_NO_METADATA_GAP');
-  let previousEnd = invalidInitial.end;
-  history.forEach((attempt, index) => {
-    if (attempt.number !== index + 1) errors.push('REVIEW_RECOVERY_HISTORY_SEQUENCE');
-    const knownTimes = [attempt.plannedAt, attempt.startedAt, attempt.completedAt].filter(value => value !== null);
-    const known = knownTimes.map(Date.parse);
-    const completion = Date.parse(attempt.completedAt);
-    if (known.some((value, i) => !Number.isFinite(value) || new Date(value).toISOString().slice(0, 19) !== knownTimes[i].slice(0, 19) || (i > 0 && value < known[i - 1]))
-      || completion > now || completion < previousEnd
-      || (attempt.plannedAt !== null && Date.parse(attempt.plannedAt) < previousEnd)
-      || (attempt.startedAt !== null && Date.parse(attempt.startedAt) < previousEnd)) errors.push('REVIEW_RECOVERY_HISTORY_TIME');
-    if ([attempt.functionalStatus, attempt.uxStatus].some(status => status !== 'passed')
-      && !attempt.resolutionEvidence?.trim()) errors.push('REVIEW_RECOVERY_UNRESOLVED_HISTORY');
-    previousEnd = completion;
-  });
-  const incompleteEnd = previousEnd;
-  const priorInterruptions = document.invalidInitialReviewHistory?.interruptedBeforeCorrection ?? [];
-  let priorEnd = invalidInitial.originalEnd;
-  priorInterruptions.forEach(({ round, implementer, originalReportSha256 }, index) => {
-    if (round.number !== invalidInitial.count + index + 1) errors.push('PRE_CORRECTION_INTERRUPTED_SEQUENCE');
-    times(round, `pre-correction-round-${round.number}`);
-    if (Date.parse(round.plannedAt) < priorEnd || Date.parse(round.completedAt) > invalidInitial.correctionStart)
-      errors.push('PRE_CORRECTION_INTERRUPTED_TIME');
-    priorEnd = Date.parse(round.completedAt);
-    if (sameName(round.reviewer, implementer) || (round.sourceSha === document.sourceSha && sameName(round.reviewer, document.implementer))) errors.push('PRE_CORRECTION_INTERRUPTED_INDEPENDENCE');
-    if (!round.interruption || originalReportSha256 !== round.interruption.originalReportSha256)
-      errors.push('PRE_CORRECTION_INTERRUPTED_HASH_MISMATCH');
-    if (round.interruption) {
-      if (['functional', 'ux'].some(aspect => round[aspect].status === 'passed')) errors.push('INTERRUPTED_REVIEW_PASSED');
-      const scope = round.interruption.actualScope;
-      const units = [...scope.completed, ...scope.incomplete, ...scope.notRun];
-      if (new Set(units).size !== units.length) errors.push('INTERRUPTED_REVIEW_SCOPE_OVERLAP');
-      if (!round.interruption.reason.trim() || !round.interruption.evidence.some(value => value.trim())) errors.push('INTERRUPTED_REVIEW_EVIDENCE_REQUIRED');
-    }
-    for (const aspect of ['functional', 'ux']) {
-      if (round[aspect].status === 'passed' || !round[aspect].resolutionEvidence?.trim()) errors.push(`PRE_CORRECTION_INTERRUPTED_UNRESOLVED ${round.number}-${aspect}`);
-      if (round[aspect].featureIds.some(id => !inventoryIds.has(id))) errors.push('INTERRUPTED_REVIEW_UNKNOWN_FEATURE');
-    }
-    if (!approvedBefore(round, invalidInitial.originalEnd)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
-  });
-  invalidInitial.count += priorInterruptions.length;
-  const completedHistory = document.reviewHistoryRecovery?.completedRounds ?? [];
-  const interruptedHistory = document.reviewHistoryRecovery?.interruptedRounds ?? [];
-  const checkInterruption = round => {
-    const partial = round.interruption;
-    if (['functional', 'ux'].some(aspect => round[aspect].status === 'passed')) errors.push('INTERRUPTED_REVIEW_PASSED');
-    if (!partial.reason.trim() || !partial.evidence.some(value => value.trim())) errors.push('INTERRUPTED_REVIEW_EVIDENCE_REQUIRED');
-    const units = [...partial.actualScope.completed, ...partial.actualScope.incomplete, ...partial.actualScope.notRun];
-    if (new Set(units).size !== units.length) errors.push('INTERRUPTED_REVIEW_SCOPE_OVERLAP');
-  };
-  // Separate arrays retain their own order; their union retains every actual round,
-  // including interrupted attempts, without counting any history as current credit.
-  for (const [records, label] of [[completedHistory, 'COMPLETED'], [interruptedHistory, 'INTERRUPTED']]) {
-    if (records.some(({ round }, i) => i > 0 && round.number <= records[i - 1].round.number)) errors.push(`REVIEW_RECOVERY_${label}_SEQUENCE`);
-  }
-  const historicalRounds = [
-    ...completedHistory.map(entry => ({ ...entry, interrupted: false })),
-    ...interruptedHistory.map(entry => ({ ...entry, interrupted: true })),
-  ].sort((a, b) => a.round.number - b.round.number);
-  const originalApprovalEnd = history.length ? incompleteEnd
-    : Date.parse(historicalRounds.find(({ round }) => round.number === ROUNDS)?.round.completedAt ?? '1970-01-01T00:00:00Z');
-  historicalRounds.forEach(({ round, implementer, originalReportSha256, interrupted }, index) => {
-    if (!interrupted && round.interruption) errors.push('REVIEW_RECOVERY_INTERRUPTED_HISTORY');
-    if (interrupted) {
-      checkInterruption(round);
-      if (originalReportSha256 !== round.interruption.originalReportSha256) errors.push('REVIEW_RECOVERY_INTERRUPTED_HASH_MISMATCH');
-    }
-    if (round.number !== history.length + index + 1) errors.push('REVIEW_RECOVERY_COMPLETED_SEQUENCE');
-    times(round, `historical-round-${round.number}`);
-    const knownTimes = [round.plannedAt, round.startedAt, round.completedAt];
-    if (knownTimes.some(value => {
-      const parsed = Date.parse(value);
-      return !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 19) !== value.slice(0, 19);
-    }) || Date.parse(round.plannedAt) < previousEnd) errors.push('REVIEW_RECOVERY_COMPLETED_TIME');
-    previousEnd = Date.parse(round.completedAt);
-    if (sameName(round.reviewer, implementer)) errors.push('REVIEW_RECOVERY_COMPLETED_INDEPENDENCE');
-    for (const aspect of ['functional', 'ux']) {
-      if (round[aspect].status !== 'passed' && !round[aspect].resolutionEvidence?.trim()) errors.push(`REVIEW_RECOVERY_UNRESOLVED_COMPLETED ${round.number}-${aspect}`);
-    }
-    // Its original approval must precede its own plan; a later replacement approval cannot authorize it.
-    if ((round.number > ROUNDS || history.length) && !approvedBefore(round, originalApprovalEnd)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
-  });
-  const historicalEnd = previousEnd;
-  const strictCurrent = history.length > 0 || historicalRounds.length > 0 || invalidInitial.count > 0 || hasInterruption;
-  document.reviewRounds.forEach((round, index) => {
-    if (round.number !== index + history.length + historicalRounds.length + invalidInitial.count + 1) errors.push('ROUND_SEQUENCE');
-    if (strictCurrent && round.sourceSha !== document.sourceSha) errors.push('REVIEW_RECOVERY_SOURCE_MISMATCH');
-    if (strictCurrent && now - Date.parse(round.completedAt) > MAX_RUN_AGE_MS) errors.push('REVIEW_RECOVERY_EXPIRED');
-    if (strictCurrent && !round.interruption && [...inventoryIds].some(id => !round.functional.featureIds.includes(id) || !round.ux.featureIds.includes(id))) errors.push('REVIEW_RECOVERY_FULL_COVERAGE');
+  let previousEnd = 0, blockedBefore = 0;
+  rounds.forEach((round, index) => {
+    const last = index === rounds.length - 1, blocked = blockedRound(round);
+    if (round.number !== first + index) errors.push('ROUND_SEQUENCE');
     times(round, `round-${round.number}`);
     if (Date.parse(round.plannedAt) < previousEnd) errors.push('ROUND_OVERLAP');
     previousEnd = Date.parse(round.completedAt);
     if (sameName(round.reviewer, document.implementer)) errors.push('INDEPENDENT_REVIEW_REQUIRED');
-    if (round.interruption) {
-      checkInterruption(round);
-      // These original IDs may be the required scope, not actual completion. The typed partial scope records that gap.
-      if ([...round.functional.featureIds, ...round.ux.featureIds].some(id => !inventoryIds.has(id))) errors.push('INTERRUPTED_REVIEW_UNKNOWN_FEATURE');
-    } else {
-      covered(round.functional.featureIds, `functional-${round.number}`);
-      covered(round.ux.featureIds, `ux-${round.number}`);
-    }
     for (const aspect of ['functional', 'ux']) {
-      const result = round[aspect];
-      if (result.status !== 'passed' && (index === document.reviewRounds.length - 1 || !result.resolutionEvidence)) errors.push(`UNRESOLVED_REVIEW ${round.number}-${aspect}`);
+      const { status, featureIds, resolutionEvidence } = round[aspect];
+      if (featureIds.some(id => !inventoryIds.has(id)) || (!blocked && coreFeatures.some(id => !featureIds.includes(id)))) errors.push(`FEATURE_COVERAGE ${aspect}-${round.number}`);
+      if (status !== 'passed' && (last || !resolutionEvidence)) errors.push(`UNRESOLVED_REVIEW ${round.number}-${aspect}`);
     }
-    if (round.number > ROUNDS || history.length || invalidInitial.count) {
-      if (!approvedBefore(round, history.length || historicalRounds.length || invalidInitial.count ? historicalEnd : null)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
-    }
+    if (blocked) { blockedBefore += 1; return; }
+    const counted = round.number - blockedBefore;
+    if (counted > REVIEW.completion.completedRounds && !approvals.some(approval => approval.maxRound >= counted
+      && Date.parse(approval.approvedAt) <= Date.parse(round.plannedAt))) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
   });
+}
+
+// 마지막 통과 회차 뒤에 커밋이 바뀌었으면 그 사이 경로가 바뀐 화면을 알린다. 알리기만 하고 판정에는 쓰지 않는다.
+// changedFiles[sha]가 배열이 아니면 비교하지 못했다는 뜻이며 featureIds를 null로 둔다.
+function changedSinceReview(document, { features, changedFiles }) {
+  const round = document.reviewRounds.findLast(passedRound);
+  if (!round || round.sourceSha === document.sourceSha) return {};
+  const files = changedFiles?.[round.sourceSha];
+  const featureIds = Array.isArray(files) ? features.filter(f => (f.paths ?? []).some(path => files.some(file => touches(file, path)))).map(f => f.id) : null;
+  return { changedSinceReview: { round: round.number, sourceSha: round.sourceSha, featureIds } };
 }
 
 // context.plans[designId] = { approved, plan }: approvedCommit이 후보의 조상이고 그 커밋에서 읽은 계획일 때만 approved다.
 // context.changes[baseline] = 기준 태그부터 후보까지 바뀐 파일 목록, 기준 커밋을 읽을 수 없으면 null.
+// context.reviewedChanges[sha] = 마지막 통과 회차의 커밋부터 후보까지 바뀐 파일 목록, 비교하지 못했으면 null.
 export function validateDevelopmentEvidence(document, context) {
   const errors = [];
   if (!checkSchema(document)) {
@@ -336,7 +222,7 @@ export function validateDevelopmentEvidence(document, context) {
   }
 
   const coreFeatures = features.filter(f => mixed ? uiIds.has(f.id) : f.core).map(f => f.id).filter(id => !usable.has(id));
-  checkReviewRounds(document, { redesign: merged.redesign, coreFeatures, carried: new Set(), inventoryIds: mixed ? uiIds : inventoryIds, times, errors, now });
+  checkReviewRounds(document, { redesign: merged.redesign, coreFeatures, inventoryIds: mixed ? uiIds : inventoryIds, times, errors });
 
   if (releasePhase && merged.releaseAllowed) {
     if (!merged.markets.includes(target)) errors.push(`RELEASE_NOT_AUTHORIZED market ${target}`);
@@ -346,7 +232,8 @@ export function validateDevelopmentEvidence(document, context) {
     if (target === 'google-play' && !(rollout <= merged.rollout)) errors.push(`RELEASE_NOT_AUTHORIZED rollout ${rollout} > ${merged.rollout}`);
   }
   const unresolved = [...new Set(errors)];
-  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt };
+  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt,
+    ...(merged.redesign ? changedSinceReview(document, { features: features.filter(f => uiIds.has(f.id)), changedFiles: context.reviewedChanges }) : {}) };
 }
 
 const EVIDENCE_ARCHIVE_TAG = 'development-evidence';
@@ -359,6 +246,12 @@ const planBaselines = plans => [...new Set(Object.values(plans).map(entry => ent
   .filter(ref => typeof ref === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(ref)))];
 const ciRunUrls = document => document?.schemaVersion === 2 && Array.isArray(document.runs)
   ? [...new Set(document.runs.map(run => run?.ciRun?.url).filter(url => typeof url === 'string' && CI_RUN_URL.test(url)))] : [];
+// 재설계 후보의 마지막 통과 회차가 다른 커밋이면 그 커밋을 돌려준다. 목록 출력에만 쓴다.
+const reviewedShas = (document, plans) => {
+  if (!Object.values(plans).some(entry => entry.plan?.redesign === true) || !Array.isArray(document.reviewRounds)) return [];
+  const sha = document.reviewRounds.findLast(round => round?.functional?.status === 'passed' && round?.ux?.status === 'passed')?.sourceSha;
+  return SHA_PATTERN.test(sha ?? '') && sha !== document.sourceSha ? [sha] : [];
+};
 const parseJson = text => { try { return JSON.parse(text); } catch { return null; } };
 
 function decodeContents(file) {
@@ -376,8 +269,8 @@ async function readRemoteInventory(repository, ref, request) {
 // 로컬 --file 검증은 현재 저장소의 git으로 Release 검증과 같은 비교를 한다.
 const isAncestor = (ref, sourceSha) => git('merge-base', '--is-ancestor', ref, sourceSha).status === 0;
 function readLocalContext(document, sourceSha, inventory) {
-  const baselines = {}, plans = {}, changes = {}, baselineInventories = {};
-  if (!SHA_PATTERN.test(sourceSha ?? '')) return { baselines, plans, changes, baselineInventories };
+  const baselines = {}, plans = {}, changes = {}, baselineInventories = {}, reviewedChanges = {};
+  if (!SHA_PATTERN.test(sourceSha ?? '')) return { baselines, plans, changes, baselineInventories, reviewedChanges };
   for (const baselineSha of baselineShas(document)) {
     const inventory = git('show', `${baselineSha}:${INVENTORY_PATH}`);
     baselines[baselineSha] = { changedFiles: localChangedFiles(baselineSha, sourceSha), inventory: inventory.status === 0 ? parseJson(inventory.stdout) : null };
@@ -388,16 +281,17 @@ function readLocalContext(document, sourceSha, inventory) {
     plans[design.id] = { approved, plan: file?.status === 0 && Buffer.byteLength(file.stdout) <= MAX_FILE_BYTES ? parseJson(file.stdout) : null };
   }
   for (const baseline of planBaselines(plans)) changes[baseline] = localChangedFiles(baseline, sourceSha);
+  for (const sha of reviewedShas(document, plans)) reviewedChanges[sha] = localChangedFiles(sha, sourceSha);
   if (inventory?.schemaVersion === 2) for (const baseline of planBaselines(plans)) {
     const file = git('show', `${baseline}:${INVENTORY_PATH}`);
     baselineInventories[baseline] = file.status === 0 ? parseJson(file.stdout) : null;
   }
-  return { baselines, plans, changes, baselineInventories };
+  return { baselines, plans, changes, baselineInventories, reviewedChanges };
 }
 
 // 기준 커밋·태그나 그 시점 파일이 없으면(404) 읽을 수 없는 기준으로 둔다. 그 밖의 조회 실패는 그대로 멈춘다.
 async function readRemoteContext(document, repository, sourceSha, request, inventory) {
-  const baselines = {}, plans = {}, changes = {}, baselineInventories = {};
+  const baselines = {}, plans = {}, changes = {}, baselineInventories = {}, reviewedChanges = {};
   for (const baselineSha of baselineShas(document)) {
     baselines[baselineSha] = {
       changedFiles: await remoteChangedFiles(repository, baselineSha, sourceSha, request),
@@ -412,13 +306,15 @@ async function readRemoteContext(document, repository, sourceSha, request, inven
     plans[design.id] = { approved, plan: decodeContents(file) };
   }
   for (const baseline of planBaselines(plans)) changes[baseline] = await remoteChangedFiles(repository, baseline, sourceSha, request);
+  // 알림에만 쓰는 비교이므로 조회가 실패해도 검증을 멈추지 않고 확인하지 못했다고 알린다.
+  for (const sha of reviewedShas(document, plans)) reviewedChanges[sha] = await remoteChangedFiles(repository, sha, sourceSha, request).catch(() => null);
   if (inventory?.schemaVersion === 2) for (const baseline of planBaselines(plans)) {
     baselineInventories[baseline] = await readRemoteInventory(repository, encodeURIComponent(baseline), request).catch(error => {
       if (error?.status === 404 || /^SOURCE_FEATURE_INVENTORY_/u.test(error?.message ?? '')) return null;
       throw error;
     });
   }
-  return { baselines, plans, changes, baselineInventories };
+  return { baselines, plans, changes, baselineInventories, reviewedChanges };
 }
 
 // CI 실행은 로컬 검증에서도 API로 확인한다. 토큰이 없거나 조회에 실패하면(404·403·5xx·네트워크) 확인 못 한 실행으로
@@ -512,6 +408,10 @@ export async function runDevelopmentEvidenceCli(argv, env = process.env) {
   const after = args.get('after');
   if (after !== undefined && (!Number.isFinite(Date.parse(after)) || !(Date.parse(result.completedAt) >= Date.parse(after)))) throw new Error('EVIDENCE_COMPLETION_BEFORE_BUILD');
   if (env.GITHUB_OUTPUT && result.completedAt) appendFileSync(env.GITHUB_OUTPUT, `completed_at=${result.completedAt}\n`);
+  if (result.changedSinceReview) {
+    const { round, sourceSha, featureIds } = result.changedSinceReview;
+    process.stdout.write(`검수 뒤 바뀐 화면(${round}회차 ${sourceSha.slice(0, 7)} 이후): ${featureIds === null ? '확인하지 못함' : featureIds.join(', ') || '없음'}\n`);
+  }
   process.stdout.write(`개발 검수 근거 통과${result.level ? `(${result.level})` : ''}: ${context.target} ${context.phase} ${context.sourceSha}\n`);
   return result;
 }

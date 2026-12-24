@@ -66,31 +66,21 @@ testLevels:
 redesignReview:
   appliesTo: redesign-plan
   minimumLevel: L3
-  rounds: 3
+  completion:
+    consecutivePasses: 2
+    completedRounds: 3
+    lastRound: passed
+  blockedRounds: not-counted-as-completed-or-toward-extra-round-approval
+  omittedEarlierRounds: first-round-keeps-real-number-and-links-prior-review-report
+  changedScreensSinceLastPass: reported-not-blocking
   planBeforeEveryRound: true
   everyRound: functional-and-ux
   execution: real-development-runtime
   reviewer: different-agent-from-implementer
   uxSpecialist: when-needed
-  extraRounds: prior-human-approval-with-scope-time-cost
+  extraRounds: prior-human-approval-with-scope-time-cost-after-three-completed-rounds
   selfRoleSwitchCountsAsIndependent: false
   endlessWithinRoundRetries: forbidden
-  interruptedCurrentRounds:
-    schema: v2-optional-reviewRounds-interruption
-    verdict: functional-and-ux-failed-or-blocked-only
-    original: retain-sha-times-verdict-report-hash-and-actual-scope
-    completeReviewCredit: 0
-    approvalCapCount: 1
-    completion: three-complete-current-independent-all-feature-reviews-and-last-passed
-  incompleteHistoryRecovery:
-    schema: v2-optional-reviewHistoryRecovery
-    historicalAttempts: zero-or-exactly-first-three-metadata-gap-records-no-pass-credit
-    newRounds: three-complete-independent-current-candidate-all-features
-    approval: after-history-before-each-new-plan-with-real-round-cap
-    completedRounds: optional-complete-original-records-no-pass-credit-real-sequence-and-prior-approval
-    preCorrectionInterruptedRounds: optional-invalid-initial-history-interruptions-before-correction-no-pass-credit-real-prior-approval-and-subsequent-three-passes
-    correctedInitialCompletion: three-passed-current-full-reviews-with-resolved-failed-rounds-retained-and-final-passed
-    interruptedRounds: optional-interrupted-original-records-no-pass-credit-real-sequence-and-prior-approval
 floors:
   changedFiles: plan-baseline-to-candidate
   changedFilesSource: compare-api-below-limit-else-git-tree-hashes
