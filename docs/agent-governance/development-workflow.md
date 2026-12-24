@@ -41,7 +41,7 @@
 | `floorOverrides` | 아래 하한을 낮춘 항목과 사유. `{rule: "foundation", reason}`(기능 목록 v1), `{rule: "platform", reason}`(기능 목록 v2) 또는 `{rule: "regression", reason}`. 앞의 둘은 계획당 한 줄이면 되고, [한 줄이 덮지 않는 변경](#실기기-하한-낮춤)만 `featureId`를 더해 적는다 |
 | `release` | 개발 환경 검사와 PR 병합만 승인하면 `null`. 출시를 승인하면 기존 객체: `markets`(출시할 마켓), `until`(`test-track` / `review-submitted` / `public`, 생략하면 `public`), `rollout`(Play 단계적 출시 비율, 선택) |
 
-한 후보에 승인 설계가 여러 개 묶이면 등급은 가장 높은 값, 기능·환경·마켓은 합집합, 끝 지점은 가장 이른 값을 쓴다. 하한 낮춤은 묶인 모든 계획이 각자 그 하한을 낮췄을 때만 인정한다.
+한 후보에 승인 설계가 여러 개 묶이면 등급은 가장 높은 값, 기능·환경·마켓은 합집합, 끝 지점은 가장 이른 값을 쓴다. 하한 낮춤은 묶인 모든 계획이 각자 그 하한을 낮췄을 때만 인정한다. 한 줄 낮춤이 덮는 범위도 계획마다 자기 `changedFeatures`로 따로 판정한다.
 
 하나라도 `release: null`이면 전체 후보는 개발 전용이다. 다른 계획의 출시 객체로 이를 덮을 수 없으며 마켓, 끝 지점과 비율을 출시 승인으로 사용하지 않는다. `release` 생략은 허용하지 않는다. [개발 전용 예제](templates/test-plan.development-only.example.json)를 참고한다. null 계획에 마켓별 `platformValidation`을 넣으면 시장이 계획되지 않았다는 오류를 반환한다.
 

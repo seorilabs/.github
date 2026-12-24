@@ -55,6 +55,17 @@ test('AC-3 every merged plan needs its own override', () => {
   assert.deepEqual(floorOf([{ floorOverrides: [line('platform')] }, { floorOverrides: [line('platform')] }], { files }), []);
   assert.deepEqual(floorOf([{ floorOverrides: [line('platform')] }, { floorOverrides: [named('platform', 'ads')] }], { files }), platformRules(PLATFORM.filter(id => id !== 'ads')));
 });
+test('AC-3 a merged plan that does not list the feature must name it to cover its own SDK paths', () => {
+  const listed = { changedFeatures: ['purchase'], floorOverrides: [line('platform')] };
+  const files = ['src/purchase/native/billing.gd'];
+  assert.deepEqual(floorOf([listed, { floorOverrides: [line('platform')] }], { files }), ['platform:purchase']);
+  assert.deepEqual(floorOf([listed, { floorOverrides: [named('platform', 'purchase')] }], { files }), []);
+  assert.deepEqual(floorOf([listed, listed], { files }), []);
+  const v1 = { inventory: inventoryV1(), baseline: null, files: ['src/purchase/billing.ts'] };
+  const listedV1 = { changedFeatures: ['purchase'], floorOverrides: [line('foundation')] };
+  assert.deepEqual(floorOf([listedV1, { floorOverrides: [line('foundation')] }], v1), ['foundation:purchase']);
+  assert.deepEqual(floorOf([listedV1, { floorOverrides: [line('foundation')] }], { ...v1, files: [] }), []);
+});
 test('AC-3 a plan accepts one line per rule and rejects a repeated or mismatched line', () => {
   const check = (floorOverrides, inventory = inventoryV2()) => testPlanProblems(plan({ changedFeatures: ['create'], floorOverrides }), inventory);
   assert.deepEqual(check([line('platform'), named('platform', 'ads')]), []);

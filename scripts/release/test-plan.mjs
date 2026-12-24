@@ -115,7 +115,7 @@ export function mergeTestPlans(plans) {
     environments: union(plans.flatMap(p => p.environments)),
     redesign: plans.some(p => p.redesign),
     foundationRerun: plans.some(p => p.foundationRerun),
-    deviceOverrides: plans.map(p => ({ foundation: overridesOf(p, 'foundation'), platform: overridesOf(p, 'platform') })),
+    deviceOverrides: plans.map(p => ({ changedFeatures: p.changedFeatures, foundation: overridesOf(p, 'foundation'), platform: overridesOf(p, 'platform') })),
     platformValidation,
     regressionOverride: everyPlan(p => p.floorOverrides.some(o => o.rule === 'regression')),
     releaseAllowed,
@@ -126,10 +126,11 @@ export function mergeTestPlans(plans) {
   };
 }
 
-// 기능을 지정하지 않은 한 줄 낮춤은 승인한 사람이 볼 수 있던 변경만 덮는다. 계획에 없던 기능의 자체 경로가 바뀌었거나(unplanned)
-// 기준 커밋을 읽을 수 없으면(unknown) 그 기능을 지정한 낮춤이 필요하다.
-const waived = (merged, rule, featureId, { unplanned, unknown }) => merged.deviceOverrides.every(plan =>
-  plan[rule].featureIds.includes(featureId) || (plan[rule].everyFeature && !unplanned && !unknown));
+// 기능을 지정하지 않은 한 줄 낮춤은 승인한 사람이 볼 수 있던 변경만 덮는다. 기능 자신의 경로가 바뀌었는데(ownPathChanged) 그 계획에
+// 적혀 있지 않거나 기준 커밋을 읽을 수 없으면(unknown) 그 기능을 지정한 낮춤이 필요하다. 묶인 다른 계획에 적힌 것으로는 대신하지 못한다.
+const waived = (merged, rule, featureId, { ownPathChanged, unknown }) => merged.deviceOverrides.every(plan =>
+  plan[rule].featureIds.includes(featureId)
+    || (plan[rule].everyFeature && !unknown && (!ownPathChanged || plan.changedFeatures.includes(featureId))));
 
 // 바뀐 파일로 계획보다 높아야 하는 범위(하한)를 계산한다. changes[baseline]이 배열이 아니면 기준 커밋을 읽을 수 없다는 뜻이며,
 // 전체 회귀와 함께 모든 플랫폼 기능(v1은 모든 기반 기능)에 실기기 하한을 만든다.
@@ -157,10 +158,10 @@ export function computeFloor({ merged, inventory, changes, baselineInventories, 
 }
 
 function foundationFloor({ merged, inventory, touched, unknown }) {
-  return inventory.features.filter(f => f.foundation === true).map(f => f.id).filter(id => {
-    const planned = merged.changedFeatures.includes(id);
-    return (unknown || planned || touched.includes(id)) && !waived(merged, 'foundation', id, { unplanned: !planned, unknown });
-  }).sort().map(featureId => ({ featureId, rule: 'foundation' }));
+  return inventory.features.filter(f => f.foundation === true).map(f => f.id)
+    .filter(id => (unknown || merged.changedFeatures.includes(id) || touched.includes(id))
+      && !waived(merged, 'foundation', id, { ownPathChanged: touched.includes(id), unknown }))
+    .sort().map(featureId => ({ featureId, rule: 'foundation' }));
 }
 
 // 첫 출시와 기준 태그에 없던 플랫폼 기능은 결제·로그인·광고이거나 분류하지 않았으면 승인된 낮춤이 있어도 실기기에서 실행한다.
@@ -189,6 +190,6 @@ function platformFloor({ merged, inventory, files, hits, firstRelease, unknown, 
   const first = new Set(platformFeatures.filter(isNew));
   const waivable = id => !first.has(id) || PLATFORM_KINDS[featureOf(inventory, id).platformKind] === 'waivable-by-plan';
   return [...new Set([...first, ...raised])]
-    .filter(id => !(waivable(id) && waived(merged, 'platform', id, { unplanned: own.has(id) && !merged.changedFeatures.includes(id), unknown })))
+    .filter(id => !(waivable(id) && waived(merged, 'platform', id, { ownPathChanged: own.has(id), unknown })))
     .sort((a, b) => a.localeCompare(b)).map(featureId => ({ featureId, rule: first.has(featureId) ? 'platform-first' : 'platform' }));
 }
