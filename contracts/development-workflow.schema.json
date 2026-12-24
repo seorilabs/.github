@@ -548,6 +548,8 @@
         "skippedOrBlockedPass",
         "evidenceSchema",
         "releaseAssetPattern",
+        "sharedReleaseAssetPattern",
+        "releaseAssetPriority",
         "verifier",
         "ciExecutor"
       ],
@@ -576,6 +578,12 @@
         "releaseAssetPattern": {
           "const": "development-evidence.<target>.<phase>.json"
         },
+        "sharedReleaseAssetPattern": {
+          "const": "development-evidence.<phase>.json"
+        },
+        "releaseAssetPriority": {
+          "const": "per-phase-target-asset-then-shared-asset-naming-the-target"
+        },
         "verifier": {
           "const": "scripts/release/verify-development-evidence.mjs"
         },
@@ -586,6 +594,7 @@
             "executor",
             "environments",
             "verification",
+            "inventoryVersions",
             "freshness",
             "countsAsIndependent"
           ],
@@ -598,6 +607,9 @@
             },
             "verification": {
               "const": "github-actions-run-same-repository-candidate-sha-success-inventory-e2e-workflow"
+            },
+            "inventoryVersions": {
+              "const": "v1-optional-e2e-workflow-v2-required"
             },
             "freshness": {
               "const": "api-updated-at"

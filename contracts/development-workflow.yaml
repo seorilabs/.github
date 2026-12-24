@@ -155,11 +155,14 @@ runs:
   skippedOrBlockedPass: forbidden
   evidenceSchema: contracts/development-evidence.schema.json
   releaseAssetPattern: development-evidence.<target>.<phase>.json
+  sharedReleaseAssetPattern: development-evidence.<phase>.json
+  releaseAssetPriority: per-phase-target-asset-then-shared-asset-naming-the-target
   verifier: scripts/release/verify-development-evidence.mjs
   ciExecutor:
     executor: ci
     environments: dev-only
     verification: github-actions-run-same-repository-candidate-sha-success-inventory-e2e-workflow
+    inventoryVersions: v1-optional-e2e-workflow-v2-required
     freshness: api-updated-at
     countsAsIndependent: true
 phases:

@@ -30,7 +30,19 @@
       "$ref": "#/$defs/sha"
     },
     "target": {
-      "$ref": "#/$defs/target"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/target"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/target"
+          }
+        }
+      ]
     },
     "productKind": {
       "enum": [

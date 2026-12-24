@@ -146,8 +146,7 @@ on:
       FIREBASE_IOS_GOOGLE_SERVICE_INFO_PLIST_BASE64:
         required: false
 
-permissions:
-  contents: read
+# 호출부 권한을 물려받는다. 여기서 다시 선언하면 호출부가 준 actions: read가 사라져 CI 근거를 조회하지 못한다.
 
 jobs:
   verify-apple-route:

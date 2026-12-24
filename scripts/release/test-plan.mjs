@@ -40,6 +40,7 @@ const platformPathsFor = (value, target) => value?.platformPathsByMarket === und
 // 기능 목록 schemaVersion 1: 모든 기능에 선택 paths, 기반 기능은 paths 필수, 최상위 선택 regressionPaths. 기반 기능 paths가 실기기 하한을 만든다.
 // 선택 runtimeKind(ui/service)는 mixed 제품의 기능별 실행을 구분한다. 기존 ui/service 제품의 실행 규칙은 유지한다.
 // schemaVersion 2(headless E2E 틀이 있는 게임): 실기기 하한은 기능·최상위 platformPaths만 만들고, e2e.workflow가 필수다.
+// v1에서 선택 e2e.workflow는 실제 화면이나 서비스 API를 끝까지 실행하는 CI가 있을 때만 적으며, 그 실행을 v2와 같은 조건으로 인정한다.
 // v2 플랫폼 기능의 선택 platformKind는 첫 출시·새 플랫폼 기능 하한을 계획에서 낮출 수 있는지 정한다. 값이 없으면 낮출 수 없다.
 const PLATFORM_KINDS = policy.floors.platformKinds;
 const E2E_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/u;
@@ -50,10 +51,10 @@ const validFeature = (f, version) => typeof f?.id === 'string' && f.id.trim() &&
   && (f.foundation !== true || globs(f.paths))
   && (version === 2 ? validPlatformPaths(f) && (f.platformKind === undefined || Object.hasOwn(PLATFORM_KINDS, f.platformKind))
     : f.platformPaths === undefined && f.platformPathsByMarket === undefined && f.platformKind === undefined);
+const validE2e = e2e => E2E_WORKFLOW.test(e2e?.workflow ?? '') && (e2e.command === undefined || (typeof e2e.command === 'string' && Boolean(e2e.command.trim())));
 const validVersionFields = inventory => inventory.schemaVersion === 2
-  ? E2E_WORKFLOW.test(inventory.e2e?.workflow ?? '') && (inventory.e2e.command === undefined || (typeof inventory.e2e.command === 'string' && inventory.e2e.command.trim()))
-    && validPlatformPaths(inventory)
-  : inventory.e2e === undefined && inventory.platformPaths === undefined && inventory.platformPathsByMarket === undefined;
+  ? validE2e(inventory.e2e) && validPlatformPaths(inventory)
+  : (inventory.e2e === undefined || validE2e(inventory.e2e)) && inventory.platformPaths === undefined && inventory.platformPathsByMarket === undefined;
 export const validInventory = inventory => [1, 2].includes(inventory?.schemaVersion) && Array.isArray(inventory.features) && inventory.features.length > 0
   && inventory.features.every(f => validFeature(f, inventory.schemaVersion)) && new Set(inventory.features.map(f => f.id)).size === inventory.features.length
   && (inventory.regressionPaths === undefined || globs(inventory.regressionPaths)) && validVersionFields(inventory);

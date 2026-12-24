@@ -2020,15 +2020,14 @@ test('릴리즈 경로는 최소 권한과 승인된 러너 라우팅을 유지�
     visibilityRoutedRunner,
   ]);
   const marketPermissions = {
-    'rn-deploy-google-play.yml': { contents: 'read', 'id-token': 'write', packages: 'read' },
     'godot-deploy-google-play.yml': { contents: 'read', actions: 'read', 'id-token': 'write' },
-    'rn-deploy-ait.yml': { contents: 'read', packages: 'read' },
-    // Godot AIT inherits the caller's minimum scopes so actions:read is not dropped.
+    // 나머지는 호출부 권한을 물려받는다. 여기서 다시 선언하면 호출부가 준 actions: read가 사라져 CI 근거를 조회하지 못하고,
+    // actions: read를 선언하면 이를 주지 않는 기존 호출부가 시작부터 실패한다.
+    'rn-deploy-google-play.yml': undefined,
+    'rn-deploy-ait.yml': undefined,
     'godot-deploy-ait.yml': undefined,
-    // App Store 업로드는 ASC API key secret을 쓴다. WIF가 없으므로 id-token이 필요 없다.
-    'godot-deploy-app-store.yml': { contents: 'read' },
-    // App Store 업로드는 ASC API key secret을 쓴다. WIF가 없으므로 id-token이 필요 없다.
-    'rn-deploy-app-store.yml': { contents: 'read' },
+    'godot-deploy-app-store.yml': undefined,
+    'rn-deploy-app-store.yml': undefined,
   };
 
   for (const name of RELEASE_WORKFLOWS) {
