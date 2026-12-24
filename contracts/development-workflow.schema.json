@@ -367,6 +367,7 @@
       "additionalProperties": false,
       "required": [
         "changedFiles",
+        "changedFilesSource",
         "featurePaths",
         "foundationPaths",
         "regressionPaths",
@@ -374,6 +375,7 @@
         "firstRelease",
         "redesign",
         "overrides",
+        "overrideWithoutFeature",
         "raiseAfterApproval",
         "compareFileLimit",
         "defaultRegressionPaths",
@@ -382,11 +384,16 @@
         "commonPlatformPaths",
         "newPlatformFeature",
         "firstReleasePlatform",
+        "platformKinds",
+        "unclassifiedPlatformKind",
         "defaultPlatformPaths"
       ],
       "properties": {
         "changedFiles": {
           "const": "plan-baseline-to-candidate"
+        },
+        "changedFilesSource": {
+          "const": "compare-api-below-limit-else-git-tree-hashes"
         },
         "featurePaths": {
           "const": "run-feature-in-planned-environments"
@@ -420,16 +427,43 @@
           "const": "device-or-approved-real-native-development-of-platform-features-or-core"
         },
         "newPlatformFeature": {
-          "const": "device-or-approved-real-native-development-not-waivable"
+          "const": "device-or-approved-real-native-development-waivable-by-platform-kind"
         },
         "firstReleasePlatform": {
-          "const": "device-or-approved-real-native-development-of-platform-features-not-waivable"
+          "const": "device-or-approved-real-native-development-of-platform-features-waivable-by-platform-kind"
+        },
+        "platformKinds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "payment",
+            "sign-in",
+            "ads",
+            "other"
+          ],
+          "properties": {
+            "payment": {
+              "const": "not-waivable"
+            },
+            "sign-in": {
+              "const": "not-waivable"
+            },
+            "ads": {
+              "const": "not-waivable"
+            },
+            "other": {
+              "const": "waivable-by-plan"
+            }
+          }
+        },
+        "unclassifiedPlatformKind": {
+          "const": "not-waivable"
         },
         "regressionPaths": {
           "const": "full-regression-in-planned-environments"
         },
         "unknownDiff": {
-          "const": "full-regression"
+          "const": "full-regression-and-every-platform-feature-device-run"
         },
         "firstRelease": {
           "const": "full-regression-not-overridable"
@@ -439,6 +473,9 @@
         },
         "overrides": {
           "const": "approved-plan-reason-only"
+        },
+        "overrideWithoutFeature": {
+          "const": "common-paths-planned-features-and-waivable-first-release-only"
         },
         "raiseAfterApproval": {
           "const": "run-more-without-new-approval"

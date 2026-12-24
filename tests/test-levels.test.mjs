@@ -219,10 +219,10 @@ test('AC-9 several approved plans merge to the strictest scope', () => {
   assert.equal(merged.until, 'review-submitted');
   assert.deepEqual(merged.baselines, ['v1.0.0', 'v1.0.1']);
   // 한 설계의 낮춤 사유가 다른 설계의 변경을 덮지 않는다.
-  assert.deepEqual(merged.foundationOverrides, []);
+  assert.deepEqual(merged.deviceOverrides.map(o => o.foundation.featureIds), [[], ['ads']]);
   assert.equal(merged.regressionOverride, false);
   const both = mergeTestPlans([0, 1].map(() => plan({ floorOverrides: [{ rule: 'foundation', featureId: 'ads', reason: 'x' }, { rule: 'regression', reason: 'y' }] })));
-  assert.deepEqual(both.foundationOverrides, ['ads']); assert.equal(both.regressionOverride, true);
+  assert.deepEqual(both.deviceOverrides.map(o => o.foundation.featureIds), [['ads'], ['ads']]); assert.equal(both.regressionOverride, true);
   assert.equal(mergeTestPlans([plan({ release: { markets: ['web'] } })]).until, 'public');
 });
 test('AC-9 the merged plan drives the verification of every design', () => {

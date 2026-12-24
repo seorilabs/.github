@@ -38,10 +38,10 @@
 | `environments` | `dev`·`android`·`ios`. 적은 환경마다 범위 안의 기능을 모두 실행 |
 | `redesign` | 새 화면·UI 개편이면 `true`. L3이어야 하며 [재설계 검수 3회](#재설계-ui-검수-3회)를 한다 |
 | `foundationRerun` | L3에서만 `true`. 기반 기능도 이어받지 않고 다시 실행 |
-| `floorOverrides` | 아래 하한을 낮춘 항목과 사유. `{rule: "foundation", featureId, reason}`(기능 목록 v1), `{rule: "platform", featureId, reason}`(기능 목록 v2) 또는 `{rule: "regression", reason}` |
+| `floorOverrides` | 아래 하한을 낮춘 항목과 사유. `{rule: "foundation", reason}`(기능 목록 v1), `{rule: "platform", reason}`(기능 목록 v2) 또는 `{rule: "regression", reason}`. 앞의 둘은 계획당 한 줄이면 되고, [한 줄이 덮지 않는 변경](#실기기-하한-낮춤)만 `featureId`를 더해 적는다 |
 | `release` | 개발 환경 검사와 PR 병합만 승인하면 `null`. 출시를 승인하면 기존 객체: `markets`(출시할 마켓), `until`(`test-track` / `review-submitted` / `public`, 생략하면 `public`), `rollout`(Play 단계적 출시 비율, 선택) |
 
-한 후보에 승인 설계가 여러 개 묶이면 등급은 가장 높은 값, 기능·환경·마켓은 합집합, 끝 지점은 가장 이른 값을 쓴다. 하한 낮춤은 묶인 모든 계획에 같은 항목이 있을 때만 인정한다.
+한 후보에 승인 설계가 여러 개 묶이면 등급은 가장 높은 값, 기능·환경·마켓은 합집합, 끝 지점은 가장 이른 값을 쓴다. 하한 낮춤은 묶인 모든 계획이 각자 그 하한을 낮췄을 때만 인정한다.
 
 하나라도 `release: null`이면 전체 후보는 개발 전용이다. 다른 계획의 출시 객체로 이를 덮을 수 없으며 마켓, 끝 지점과 비율을 출시 승인으로 사용하지 않는다. `release` 생략은 허용하지 않는다. [개발 전용 예제](templates/test-plan.development-only.example.json)를 참고한다. null 계획에 마켓별 `platformValidation`을 넣으면 시장이 계획되지 않았다는 오류를 반환한다.
 
@@ -52,17 +52,33 @@
 | 바뀐 파일 | 하한 | 낮추기 |
 |---|---|---|
 | 기능의 `paths` | 그 기능을 계획한 환경에서 실행 대상에 추가 | 해당 없음 |
-| 기능 목록 v1: 기반 기능(`foundation: true`)의 `paths`, 또는 `changedFeatures`의 기반 기능 | 그 기능을 **검증 중인 마켓 플랫폼의 실기기**에서 실행(L2) | `{rule: "foundation", featureId}` |
-| 기능 목록 v2: 기능의 `platformPaths`, 최상위 `platformPaths`, 첫 출시, 새 플랫폼 기능 | [Godot headless E2E와 플랫폼 경로](#godot-headless-e2e와-플랫폼-경로) | `{rule: "platform", featureId}`. 첫 출시·새 플랫폼 기능의 하한을 면제할 수 없음. 아래 실제 SDK 개발 검수로 충족 가능 |
+| 기능 목록 v1: 기반 기능(`foundation: true`)의 `paths`, 또는 `changedFeatures`의 기반 기능 | 그 기능을 **검증 중인 마켓 플랫폼의 실기기**에서 실행(L2) | [실기기 하한 낮춤](#실기기-하한-낮춤) |
+| 기능 목록 v2: 기능의 `platformPaths`, 최상위 `platformPaths`, 첫 출시, 새 플랫폼 기능 | [Godot headless E2E와 플랫폼 경로](#godot-headless-e2e와-플랫폼-경로) | [실기기 하한 낮춤](#실기기-하한-낮춤). 첫 출시·새 플랫폼 기능 중 결제, 로그인, 광고는 면제할 수 없음. 아래 실제 SDK 개발 검수로 충족 가능 |
 | `regressionPaths`(기능 목록에 없으면 [중앙 기본값](../../contracts/development-workflow.yaml)의 엔진·export·플러그인·네이티브 빌드 설정·잠금 파일) | 계획한 환경마다 전체 회귀(L3) | `{rule: "regression"}` |
-| 비교 불가(기준이 후보의 조상이 아님, 300개 이상, 조회 불가) 또는 `baseline: null` | 전체 회귀(L3) | `{rule: "regression"}`. 첫 출시는 낮출 수 없음 |
+| `baseline: null`(첫 출시) | 전체 회귀(L3) | 낮출 수 없음 |
+| 기준 커밋을 읽을 수 없음 | 전체 회귀(L3)와 모든 플랫폼 기능(v1은 모든 기반 기능)의 실기기 실행 | `{rule: "regression"}`, 기능을 지정한 실기기 낮춤 |
 | `redesign: true` | L3·3회 검수 | 낮출 수 없음 |
 
-또한 v1 기반 기능 하한도 다른 마켓의 기기 실행으로 채울 수 없다. 이 대상 마켓 검사를 제외한 기존 계획 판정은 유지한다.
+바뀐 파일은 GitHub `compare` API로 읽는다. 300개 이상이거나 기준이 후보의 조상이 아니면 두 커밋의 git tree를 파일 해시로 비교하므로, 큰 변경에서도 실제로 바뀐 기능만 하한에 오른다. 조회가 403이나 5xx로 실패하면 추정하지 않고 멈춘다.
+
+v1 기반 기능 하한도 다른 마켓의 기기 실행으로 채울 수 없다. 이 대상 마켓 검사를 제외한 기존 계획 판정은 유지한다.
 
 플랫폼 연결: `google-play`→Android, `app-store`→iOS, `apps-in-toss`→Android 또는 iOS 중 하나, `web`·`service`→실기기 없음.
 
 착수 뒤 예상하지 못한 경로를 건드려 하한이 올라가면 **사람에게 묻지 않고** 그 실행을 더한다. 계획 파일은 바꾸지 않는다. 검증기는 실제 실행이 하한을 채우면 통과시킨다. 반대로 계획보다 테스트를 줄이려면 설계를 다시 승인받는다.
+
+### 실기기 하한 낮춤
+
+실기기를 생략하려면 계획에 사유를 한 줄 적는다. 예: `{"rule": "platform", "reason": "화면만 바꾸며 SDK 연결 코드는 그대로다"}`. 승인한 사람이 보지 못한 변경까지 덮지 않도록 아래 경우만 구분한다.
+
+| 하한이 생긴 이유 | 한 줄로 생략 | `featureId`를 지정해 생략 |
+|---|---|---|
+| `export_presets.cfg` 같은 공통 경로가 바뀜 | 가능 | 가능 |
+| 계획의 `changedFeatures`에 적은 기능의 경로가 바뀜 | 가능 | 가능 |
+| 계획에 없던 기능의 SDK 경로(v1은 기반 기능 `paths`)가 바뀜 | 불가 | 가능(다시 승인) |
+| 첫 출시나 새 플랫폼 기능 중 `platformKind`가 `other` | 가능 | 가능 |
+| 첫 출시나 새 플랫폼 기능 중 결제, 로그인, 광고 또는 분류하지 않은 기능 | 불가 | 불가 |
+| 기준 커밋을 읽을 수 없음 | 불가 | 가능(다시 승인). 첫 출시 조건은 위와 같음 |
 
 ### 기능 목록
 
@@ -96,6 +112,7 @@
 | `e2e.workflow` | 게임 저장소에서 후보 SHA의 headless E2E를 돌리는 workflow 파일(중앙 재사용 workflow를 부르는 caller, 예: `.github/workflows/godot-checks.yml`). 필수. [CI 실행](#ci-실행) 확인에 쓴다 |
 | `e2e.command` | 선택. 로컬·CI에서 쓰는 명령(예: `npm run test:e2e`) |
 | `features[].platformPaths` | 바뀌면 그 기능을 실기기에서 실행해야 하는 경로(네이티브 플러그인, SDK 호출 구현). 대체 구현 뒤의 게임 로직·화면은 넣지 않는다 |
+| `features[].platformKind` | 선택. `payment`(구매, 복원, 환불), `sign-in`(계정 연결, 익명 인증), `ads`(노출, 보상, 광고 동의), `other`(분석, 시작 화면, 진동, 공유, 위젯). 첫 출시와 새 플랫폼 기능에서 `other`만 계획으로 생략할 수 있다. 값이 없으면 생략할 수 없다. 앱이 스스로 적는 값이므로 기능 목록 PR에서 결제나 로그인을 `other`로 적지 않았는지 확인한다 |
 | 최상위 `platformPaths` | 바뀌면 플랫폼 기능 전체(없으면 핵심 기능)를 실기기에서 실행. 생략하면 [중앙 기본값](../../contracts/development-workflow.yaml)의 `defaultPlatformPaths` |
 | 기능별·최상위 선택 `platformPathsByMarket` | v2에서 `google-play`, `app-store`, `apps-in-toss` 세 키를 모두 갖는 glob 배열 맵. 미채택 마켓은 빈 배열. 전체 `platformPaths`는 맵 값의 합집합과 일치해야 함 |
 | `foundation`·`paths` | 기능 실행 범위와 [이어받기](#영향-없는-기반-기능)에 그대로 쓴다. v2에서는 실기기 하한을 만들지 않는다 |
@@ -109,10 +126,10 @@
 | 바뀐 파일·상황 | v2 하한 | 낮추기 |
 |---|---|---|
 | 기능 `paths`(기반 기능 포함) | 그 기능을 계획한 환경에서 실행 | 해당 없음 |
-| 기능 `platformPaths` | 그 기능을 검증 중인 마켓 플랫폼의 실기기에서 실행(L2) | `{rule: "platform", featureId}` |
-| 최상위 `platformPaths` | 플랫폼 기능 전체(없으면 핵심 기능)를 실기기에서 실행 | 기능마다 `{rule: "platform", featureId}` |
-| `baseline: null`(첫 출시·새 마켓) | 전체 회귀 + `platformPaths`가 있는 기능 전체를 실기기에서 실행 | 낮출 수 없음(`platform-first`) |
-| 기준 태그의 기능 목록에 없던 기능의 `platformPaths` | 그 기능을 실기기에서 실행 | 낮출 수 없음(`platform-first`) |
+| 기능 `platformPaths` | 그 기능을 검증 중인 마켓 플랫폼의 실기기에서 실행(L2) | [실기기 하한 낮춤](#실기기-하한-낮춤) |
+| 최상위 `platformPaths` | 플랫폼 기능 전체(없으면 핵심 기능)를 실기기에서 실행 | `{rule: "platform"}` 한 줄 |
+| `baseline: null`(첫 출시·새 마켓) | 전체 회귀 + `platformPaths`가 있는 기능 전체를 실기기에서 실행(`platform-first`) | `platformKind: "other"`만 가능 |
+| 기준 태그의 기능 목록에 없던 기능의 `platformPaths` | 그 기능을 실기기에서 실행(`platform-first`) | `platformKind: "other"`만 가능 |
 
 바뀐 파일은 후보와 기준 태그의 플랫폼 경로(기능별·최상위)를 합쳐 판정한다. 후보에서 경로를 지우거나 좁혀도 그 릴리스의 하한은 줄지 않는다. 기준 태그의 기능 목록을 읽을 수 없거나 형식이 맞지 않으면 모든 플랫폼 기능을 새 기능으로 보고 중앙 기본 경로를 더한다. 엔진 업그레이드는 경로로 다 잡히지 않으므로 설계에서 L3와 `android`(필요하면 `ios`)로 계획한다. `{rule: "platform"}`은 v1에서, `{rule: "foundation"}`은 v2에서 계획 오류다.
 
@@ -140,7 +157,7 @@ v2의 선택 `reviewHistoryRecovery`는 이전 후보의 원본 검수를 보존
 
 실제 실행의 kind는 `native-development`다. `nativeSdk`에 `mode: "real"`, `runtime: "ios-simulator" | "android-emulator"`, `sdkNames`, `artifact: {path, sha256}`, `limitations`를 적고 실행의 `target`·`build`·`configurationFingerprint`도 필수로 남긴다. 대역 SDK는 인정하지 않으며 실제 SDK 실행 로그·산출물과 대조한다. 같은 후보 SHA·168시간·설정 지문·독립 실행자 조건과 하나의 실행 안의 필수 시나리오 ID·기능 커버리지를 검사한다. nativeSdk 실행은 현재 headless CI 인증 경로로 독립 실행을 주장할 수 없다(`executor: ci` 불가).
 
-이 경로는 일반 platform 하한과 첫 플랫폼 기능의 platform-first 하한을 **충족**하는 방법이다. 승인 없는 생략이나 `floorOverrides`로 platform-first를 면제하는 것은 여전히 금지한다. 계획의 android/ios 환경을 적은 경우의 전체 실행 요구도 바꾸지 않는다. App Attest·하드웨어 반응 등 실제 기기에서만 확인할 수 있는 필수 항목은 이 대체 목록에 넣지 않는다. 다른 마켓·플랫폼의 실행, 누락·미실행·차단은 통과가 아니다.
+이 경로는 일반 platform 하한과 첫 플랫폼 기능의 platform-first 하한을 **충족**하는 방법이다. 승인 없는 생략은 금지하고, `platformKind: "other"`가 아닌 platform-first는 `floorOverrides`로도 면제하지 않는다. 계획의 android/ios 환경을 적은 경우의 전체 실행 요구도 바꾸지 않는다. App Attest·하드웨어 반응 등 실제 기기에서만 확인할 수 있는 필수 항목은 이 대체 목록에 넣지 않는다. 다른 마켓·플랫폼의 실행, 누락·미실행·차단은 통과가 아니다.
 
 승인 계획의 `configurationFingerprint`는 실제 출시 설정 파일과 값을 기준으로 계산해 승인 시 고정한다. 실제 SDK 실행의 지문은 CLI 지문 인자가 없어도 이 승인 지문과 항상 같아야 한다. 여러 설계의 승인 지문이 다르면 대체 검수를 인정하지 않는다. 파생 빌드에서 제외한 플러그인 등은 limitations로 별도 명시하며 승인된 광고/서버 설정을 바꾸지 않는다. 후보에서 해당 기능의 platformPaths를 제거하면 기존 대체 검수 계획은 무효이며 새 계획 검토가 필요하다.
 
@@ -218,7 +235,7 @@ Play의 테스트 트랙 사이 승격은 `before-deploy`, production 승격은 
 | 조건 | 판정 |
 |---|---|
 | 기준 SHA(그 기능을 실제로 실행해 통과한 SHA)부터 후보까지 바뀐 파일(이름 변경 전후 포함)이 `paths`와 겹치지 않음, 기준 SHA의 같은 기능 정의와 `paths`가 같음, 실제 실행 후 30일 이내 | 회귀·재설계 회차에서 생략하고 근거의 `carriedForward`에 기록 |
-| 경로가 겹침, 기준이 후보의 조상이 아님, 변경 파일 300개 이상, 기준 커밋·기능 목록을 읽을 수 없음, 정의 변경, 30일 초과 | 다시 실행 |
+| 경로가 겹침, 기준 커밋·기능 목록을 읽을 수 없음, 정의 변경, 30일 초과 | 다시 실행 |
 
 `carriedForward` 항목은 `featureId`, `baselineSha`, `verifiedAt`, `evidence`를 가진다. 이어받은 근거를 다시 이어받을 때도 기준 SHA·실행 시각·증거는 원래 실제 실행 값을 유지한다. 영향 판정은 검증기가 하며 에이전트 판단으로 목록을 줄이지 않는다. `paths`를 좁히는 변경은 기준 정의와 달라져 다시 실행하게 된다.
 
@@ -286,7 +303,7 @@ node scripts/release/verify-development-evidence.mjs \
 | `TEST_LEVEL_BELOW_FLOOR <rule> <feature> <env>` | 바뀐 파일로 올라간 하한을 실행이 채우지 못했고 승인된 낮춤도 없음. 실행을 더하면 된다 |
 | `RUN_EXPIRED`, `RUN_CANDIDATE_MISMATCH`, `EXECUTION_ORDER` | 168시간 초과, 다른 SHA, 시각 순서 오류 |
 | `INDEPENDENT_RUN_REQUIRED <run>` | L2 실기기 실행 또는 L3 실행을 구현자가 함 |
-| `TEST_LEVEL_BELOW_FLOOR platform <feature> <env>` / `platform-first …` | v2 플랫폼 경로 하한을 채우지 못함. `platform-first`는 첫 출시·새 플랫폼 기능이라 면제할 수 없음. 승인된 실제 SDK 개발 검수로 충족 가능 |
+| `TEST_LEVEL_BELOW_FLOOR platform <feature> <env>` / `platform-first …` | v2 플랫폼 경로 하한을 채우지 못함. `platform-first`는 첫 출시·새 플랫폼 기능이라 `platformKind: "other"`가 아니면 면제할 수 없음. 승인된 실제 SDK 개발 검수로 충족 가능 |
 | `CI_RUN_UNVERIFIED`·`CI_RUN_MISMATCH`·`CI_RUN_NOT_SUCCESSFUL`·`CI_RUN_WORKFLOW`·`CI_RUN_KIND <run>` | CI 실행을 조회하지 못함·다른 저장소나 SHA·성공 아님·기능 목록의 E2E workflow가 아님·실기기 종류 |
 | `RELEASE_NOT_AUTHORIZED` | 대상 마켓이 계획에 없음, 끝 지점이 `test-track`, Play 승격 비율이 승인한 `release.rollout`(생략 시 1)보다 큼; `release: null`인 개발 전용 후보는 모든 마켓 phase 차단 |
 | `TEST_PLAN_DESIGN_MISMATCH <design>` | `testPlan`이 그 설계 문서와 같은 `docs/design/<id>/` 폴더에 있지 않음 |

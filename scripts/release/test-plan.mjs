@@ -40,13 +40,16 @@ const platformPathsFor = (value, target) => value?.platformPathsByMarket === und
 // 기능 목록 schemaVersion 1: 모든 기능에 선택 paths, 기반 기능은 paths 필수, 최상위 선택 regressionPaths. 기반 기능 paths가 실기기 하한을 만든다.
 // 선택 runtimeKind(ui/service)는 mixed 제품의 기능별 실행을 구분한다. 기존 ui/service 제품의 실행 규칙은 유지한다.
 // schemaVersion 2(headless E2E 틀이 있는 게임): 실기기 하한은 기능·최상위 platformPaths만 만들고, e2e.workflow가 필수다.
+// v2 플랫폼 기능의 선택 platformKind는 첫 출시·새 플랫폼 기능 하한을 계획에서 낮출 수 있는지 정한다. 값이 없으면 낮출 수 없다.
+const PLATFORM_KINDS = policy.floors.platformKinds;
 const E2E_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/u;
 const validFeature = (f, version) => typeof f?.id === 'string' && f.id.trim() && typeof f.core === 'boolean'
   && (f.runtimeKind === undefined || ['ui', 'service'].includes(f.runtimeKind))
   && (f.foundation === undefined || typeof f.foundation === 'boolean')
   && (f.paths === undefined || globs(f.paths))
   && (f.foundation !== true || globs(f.paths))
-  && (version === 2 ? validPlatformPaths(f) : f.platformPaths === undefined && f.platformPathsByMarket === undefined);
+  && (version === 2 ? validPlatformPaths(f) && (f.platformKind === undefined || Object.hasOwn(PLATFORM_KINDS, f.platformKind))
+    : f.platformPaths === undefined && f.platformPathsByMarket === undefined && f.platformKind === undefined);
 const validVersionFields = inventory => inventory.schemaVersion === 2
   ? E2E_WORKFLOW.test(inventory.e2e?.workflow ?? '') && (inventory.e2e.command === undefined || (typeof inventory.e2e.command === 'string' && inventory.e2e.command.trim()))
     && validPlatformPaths(inventory)
@@ -72,9 +75,9 @@ export function testPlanProblems(plan, inventory) {
   const platformInventory = inventory?.schemaVersion === 2;
   for (const o of plan.floorOverrides) {
     if (o.rule === 'foundation' && platformInventory) problems.push('foundation-override-needs-inventory-v1');
-    else if (o.rule === 'foundation' && features.get(o.featureId)?.foundation !== true) problems.push(`override-not-foundation ${o.featureId}`);
+    else if (o.rule === 'foundation' && o.featureId !== undefined && features.get(o.featureId)?.foundation !== true) problems.push(`override-not-foundation ${o.featureId}`);
     if (o.rule === 'platform' && !platformInventory) problems.push('platform-override-needs-inventory-v2');
-    else if (o.rule === 'platform' && !features.has(o.featureId)) problems.push(`override-unknown-feature ${o.featureId}`);
+    else if (o.rule === 'platform' && o.featureId !== undefined && !features.has(o.featureId)) problems.push(`override-unknown-feature ${o.featureId}`);
   }
   const native = plan.platformValidation ?? [];
   const nativeKeys = native.map(v => `${v.target}:${v.featureId}`);
@@ -90,14 +93,14 @@ export function testPlanProblems(plan, inventory) {
 
 // 한 후보에 묶인 승인 계획은 가장 높은 등급, 기능·환경·마켓 합집합, 가장 이른 끝 지점으로 합친다.
 // 하나라도 release: null이면 마켓 작업은 허용하지 않는다. 개발 환경 검사와 PR 병합 범위만 남는다.
-// 하한 낮춤은 묶인 모든 계획에 같은 항목이 있을 때만 남긴다. 한 설계의 사유가 다른 설계의 변경까지 덮지 않게 한다.
+// 하한 낮춤은 묶인 모든 계획이 각자 낮췄을 때만 인정한다. 한 설계의 사유가 다른 설계의 변경까지 덮지 않게 계획별로 남긴다.
 export function mergeTestPlans(plans) {
   const releaseAllowed = plans.length > 0 && plans.every(p => p.release !== null);
   const union = values => [...new Set(values)].sort();
   const everyPlan = predicate => plans.length > 0 && plans.every(predicate);
-  const overriddenBy = rule => {
-    const ids = union(plans.flatMap(p => p.floorOverrides.filter(o => o.rule === rule).map(o => o.featureId)));
-    return ids.filter(id => everyPlan(p => p.floorOverrides.some(o => o.rule === rule && o.featureId === id)));
+  const overridesOf = (p, rule) => {
+    const ids = p.floorOverrides.filter(o => o.rule === rule).map(o => o.featureId);
+    return { everyFeature: ids.includes(undefined), featureIds: ids.filter(id => id !== undefined) };
   };
   const nativeKeys = union(plans.flatMap(p => (p.platformValidation ?? []).map(v => `${v.target}:${v.featureId}`)));
   const platformValidation = nativeKeys.flatMap(key => {
@@ -112,8 +115,7 @@ export function mergeTestPlans(plans) {
     environments: union(plans.flatMap(p => p.environments)),
     redesign: plans.some(p => p.redesign),
     foundationRerun: plans.some(p => p.foundationRerun),
-    foundationOverrides: overriddenBy('foundation'),
-    platformOverrides: overriddenBy('platform'),
+    deviceOverrides: plans.map(p => ({ foundation: overridesOf(p, 'foundation'), platform: overridesOf(p, 'platform') })),
     platformValidation,
     regressionOverride: everyPlan(p => p.floorOverrides.some(o => o.rule === 'regression')),
     releaseAllowed,
@@ -124,7 +126,13 @@ export function mergeTestPlans(plans) {
   };
 }
 
-// 바뀐 파일로 계획보다 높아야 하는 범위(하한)를 계산한다. changes[baseline]이 배열이 아니면 비교할 수 없다는 뜻이다.
+// 기능을 지정하지 않은 한 줄 낮춤은 승인한 사람이 볼 수 있던 변경만 덮는다. 계획에 없던 기능의 자체 경로가 바뀌었거나(unplanned)
+// 기준 커밋을 읽을 수 없으면(unknown) 그 기능을 지정한 낮춤이 필요하다.
+const waived = (merged, rule, featureId, { unplanned, unknown }) => merged.deviceOverrides.every(plan =>
+  plan[rule].featureIds.includes(featureId) || (plan[rule].everyFeature && !unplanned && !unknown));
+
+// 바뀐 파일로 계획보다 높아야 하는 범위(하한)를 계산한다. changes[baseline]이 배열이 아니면 기준 커밋을 읽을 수 없다는 뜻이며,
+// 전체 회귀와 함께 모든 플랫폼 기능(v1은 모든 기반 기능)에 실기기 하한을 만든다.
 // baselineInventories[baseline]은 기준 태그 시점의 기능 목록이다(v2에서만 쓴다). 없거나 읽을 수 없으면 모든 기능을 새 기능으로 본다.
 // deviceFloor는 검증 중인 마켓 플랫폼 실기기에서 실행해야 하는 기능과 그 규칙(foundation·platform·platform-first)이다.
 export function computeFloor({ merged, inventory, changes, baselineInventories, target }) {
@@ -143,21 +151,22 @@ export function computeFloor({ merged, inventory, changes, baselineInventories, 
   const regression = regressionTriggered && (firstRelease || !merged.regressionOverride);
   const platforms = marketPlatforms(target);
   const deviceFloor = platforms.length === 0 ? [] : inventory.schemaVersion === 2
-    ? platformFloor({ merged, inventory, files, hits, firstRelease, baselineInventories, target })
-    : foundationFloor({ merged, inventory, touched });
+    ? platformFloor({ merged, inventory, files, hits, firstRelease, unknown, baselineInventories, target })
+    : foundationFloor({ merged, inventory, touched, unknown });
   return { touched, regression, deviceFloor, platforms, level: regression ? 'L3' : deviceFloor.length > 0 ? 'L2' : 'L1' };
 }
 
-function foundationFloor({ merged, inventory, touched }) {
-  const foundation = new Set(inventory.features.filter(f => f.foundation === true).map(f => f.id));
-  return [...new Set([...touched, ...merged.changedFeatures])].filter(id => foundation.has(id) && !merged.foundationOverrides.includes(id)).sort()
-    .map(featureId => ({ featureId, rule: 'foundation' }));
+function foundationFloor({ merged, inventory, touched, unknown }) {
+  return inventory.features.filter(f => f.foundation === true).map(f => f.id).filter(id => {
+    const planned = merged.changedFeatures.includes(id);
+    return (unknown || planned || touched.includes(id)) && !waived(merged, 'foundation', id, { unplanned: !planned, unknown });
+  }).sort().map(featureId => ({ featureId, rule: 'foundation' }));
 }
 
-// 첫 출시와 기준 태그에 없던 플랫폼 기능(결제·로그인을 처음 붙이는 경우 등)은 승인된 낮춤이 있어도 실기기에서 실행한다.
+// 첫 출시와 기준 태그에 없던 플랫폼 기능은 결제·로그인·광고이거나 분류하지 않았으면 승인된 낮춤이 있어도 실기기에서 실행한다.
 // 후보에서 플랫폼 경로를 지우거나 좁혀도 하한을 피하지 못하게, 바뀐 파일은 후보와 기준 태그의 플랫폼 경로를 합쳐 판정한다.
 // 형식이 맞지 않거나 읽을 수 없는 기준 기능 목록은 없는 것으로 보고 중앙 기본 경로를 더한다.
-function platformFloor({ merged, inventory, files, hits, firstRelease, baselineInventories, target }) {
+function platformFloor({ merged, inventory, files, hits, firstRelease, unknown, baselineInventories, target }) {
   const bases = merged.baselines.filter(baseline => baseline !== null).map(baseline => baselineInventories?.[baseline]);
   const readable = bases.filter(validInventory);
   const unreadable = readable.length !== bases.length;
@@ -168,8 +177,9 @@ function platformFloor({ merged, inventory, files, hits, firstRelease, baselineI
     ? platformPathsFor(source, target) : policy.floors.defaultPlatformPaths;
   const commonPaths = [...new Set([...[inventory, ...readable].flatMap(commonOf), ...(unreadable ? policy.floors.defaultPlatformPaths : [])])];
   const platformFeatures = inventory.features.map(f => f.id).filter(id => platformPathsOf(id).length > 0);
-  const raised = new Set(platformFeatures.filter(id => hits(platformPathsOf(id))));
-  if (files.some(file => commonPaths.some(p => touches(file, p)))) {
+  const own = new Set(platformFeatures.filter(id => hits(platformPathsOf(id))));
+  const raised = new Set(own);
+  if (unknown || files.some(file => commonPaths.some(p => touches(file, p)))) {
     for (const id of platformFeatures.length > 0 ? platformFeatures : inventory.features.filter(f => f.core).map(f => f.id)) raised.add(id);
   }
   const isNew = id => firstRelease || unreadable || readable.some(base => !featureOf(base, id)
@@ -177,7 +187,8 @@ function platformFloor({ merged, inventory, files, hits, firstRelease, baselineI
       && ownPaths(inventory, id).length > 0
       && (ownPaths(base, id).length === 0 || featureOf(base, id)?.platformPathsByMarket === undefined)));
   const first = new Set(platformFeatures.filter(isNew));
-  const floor = [...first].map(featureId => ({ featureId, rule: 'platform-first' }));
-  for (const featureId of raised) if (!first.has(featureId) && !merged.platformOverrides.includes(featureId)) floor.push({ featureId, rule: 'platform' });
-  return floor.sort((a, b) => a.featureId.localeCompare(b.featureId));
+  const waivable = id => !first.has(id) || PLATFORM_KINDS[featureOf(inventory, id).platformKind] === 'waivable-by-plan';
+  return [...new Set([...first, ...raised])]
+    .filter(id => !(waivable(id) && waived(merged, 'platform', id, { unplanned: own.has(id) && !merged.changedFeatures.includes(id), unknown })))
+    .sort((a, b) => a.localeCompare(b)).map(featureId => ({ featureId, rule: first.has(featureId) ? 'platform-first' : 'platform' }));
 }
