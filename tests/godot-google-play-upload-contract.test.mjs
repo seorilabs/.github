@@ -29,7 +29,7 @@ test('Godot Play 업로드는 pip가 있는 고정 Python을 설치한 뒤 API c
   assert.ok(installIndex > setupIndex, 'API client 설치 전에 Python을 준비해야 합니다.');
 
   const setup = steps[setupIndex];
-  assert.equal(setup.if, "${{ inputs.upload && inputs.betta_internal_bootstrap_id == '' }}");
+  assert.equal(setup.if, "${{ inputs.upload }}");
   assert.equal(
     setup.uses,
     'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97',
@@ -44,7 +44,7 @@ test('Godot Play 업로드는 pip가 있는 고정 Python을 설치한 뒤 API c
   );
 
   const install = steps[installIndex];
-  assert.equal(install.if, "${{ inputs.upload && inputs.betta_internal_bootstrap_id == '' }}");
+  assert.equal(install.if, "${{ inputs.upload }}");
   assert.match(install.run, /python3 -m pip install --upgrade pip/u);
   assert.match(install.run, /google-api-python-client/u);
 });
@@ -99,15 +99,8 @@ for (const projectDir of ['.', 'game', 'nested game/project']) {
   });
 }
 
-test('Betta upload retains the exact AAB and only public verifier receipts',async()=>{
-  const w=parse(await readFile(workflowPath,'utf8')),steps=w.jobs['build-aab'].steps;
-  const binary=steps.find(s=>s.name==='Upload AAB artifact');
-  assert.equal(binary.if,"${{ !inputs.upload || inputs.betta_internal_bootstrap_id != '' }}");
-  const evidence=steps.find(s=>s.name==='Upload Betta signed candidate evidence');
-  assert.equal(evidence.if,"${{ always() && inputs.betta_internal_bootstrap_id != '' }}");
-  assert.deepEqual(evidence.with.path.trim().split('\n').map(s=>s.trim()),[
-    '${{ runner.temp }}/betta-before-build.json','${{ runner.temp }}/betta-before-deploy.json',
-    '${{ runner.temp }}/release-binding.json','${{ runner.temp }}/release-artifact-receipt.txt',
-    '${{ runner.temp }}/release-version-ledger.json']);
-  assert.equal(evidence.with['retention-days'],3);
+test('build-only 실행만 AAB를 Actions 산출물로 남긴다', async () => {
+  const workflow = parse(await readFile(workflowPath, 'utf8'));
+  const step = workflow.jobs['build-aab'].steps.find(({ name }) => name === 'Upload AAB artifact');
+  assert.equal(step.if, '${{ !inputs.upload }}');
 });

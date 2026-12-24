@@ -3,7 +3,6 @@ import test from 'node:test';
 import { validateDevelopmentEvidence } from '../scripts/release/verify-development-evidence.mjs';
 import { mergeTestPlans } from '../scripts/release/test-plan.mjs';
 import { ALL_FEATURES, DESIGN, SHA, context, evidence, plan, rounds, run } from './helpers/test-levels-fixture.mjs';
-import { validEvidence as validV1Evidence, context as v1Context } from './helpers/development-evidence-fixture.mjs';
 
 const check = (document, ctx) => validateDevelopmentEvidence(document, ctx);
 const errorsOf = (document, ctx) => check(document, ctx).errors;
@@ -239,14 +238,8 @@ test('AC-9 the merged plan drives the verification of every design', () => {
   assert.deepEqual(check(document, ctx).errors, []);
 });
 
-// AC-10: v1 근거는 과도기 동안 기존 규칙으로 검증하고 그 뒤 거절한다.
-test('AC-10 v1 evidence keeps the previous rules during the transition', () => {
-  assert.deepEqual(validateDevelopmentEvidence(validV1Evidence(), v1Context), { ok: true, errors: [] });
-  assert.equal(validateDevelopmentEvidence(validV1Evidence(), { ...v1Context, phase: 'before-release' }).ok, true);
-});
-test('AC-10 v1 evidence is rejected after the transition', () => {
-  const errors = validateDevelopmentEvidence(validV1Evidence(), { ...v1Context, now: '2026-10-22T00:00:00Z' }).errors;
-  assert.ok(errors.includes('EVIDENCE_V1_RETIRED'));
+test('a retired v1 report is rejected by the evidence schema', () => {
+  assert.ok(errorsOf({ ...evidence(), schemaVersion: 1 }, context()).includes('EVIDENCE_SCHEMA /schemaVersion: const'));
 });
 
 // 계획 형식과 실행 기록의 나머지 규칙
@@ -416,15 +409,3 @@ test('native-only early phase still validates the independent completed rounds i
 test('a merged plan that still contains dev cannot defer redesign review',()=>{const ctx=withPlan({level:'L3',environments:['android','ios'],redesign:true});ctx.plans['D-2']={approved:true,plan:plan({level:'L3',environments:['dev']})};const document=evidence({runs:[],reviewRounds:[]});document.designs.push({...document.designs[0],id:'D-2'});assert.ok(errorsOf(document,ctx).includes('THREE_UI_ROUNDS_REQUIRED'));});
 for(const phase of[undefined,null,'','unknown-phase'])test(`native-only early review never authorizes invalid phase ${String(phase)}`,()=>{const ctx=withPlan({level:'L3',environments:['android'],redesign:true},{phase});const errors=errorsOf(evidence({runs:[],reviewRounds:[]}),ctx);assert.ok(errors.includes('INVALID_PHASE'));assert.ok(errors.includes('THREE_UI_ROUNDS_REQUIRED'));});
 test('native-only timing does not admit an environment outside dev/android/ios',()=>{const ctx=withPlan({level:'L3',environments:['watch'],redesign:true});assert.ok(errorsOf(evidence({runs:[],reviewRounds:[]}),ctx).some(code=>code.startsWith('TEST_PLAN_INVALID D-1')));});
-// 실제 계획 identity만 고정한 합성 입력이며, 제품 실행·후보 조상 proof를 만드는 fixture가 아니다.
-function approvedNativeHandoff(phase='before-build'){
- const id='2026-10-16-native-release-handoff',folder=`docs/design/${id}`,repository='seorilabs/spiritgate-defenders';
- const document=evidence({repository,runs:[],reviewRounds:[]});Object.assign(document.designs[0],{id,document:`${folder}/design.md`,testPlan:`${folder}/test-plan.json`,approvedCommit:'cfe7ee914c980f39d8bf6ca062f86eb1912606fe'});
- const ctx=context({repository,phase,plans:{[id]:{approved:true,plan:plan({level:'L3',environments:['android','ios'],redesign:true})}}});return{document,ctx,id};
-}
-for(const phase of['before-build','before-deploy'])test(`exact approved Spiritgate native handoff defers only early UI3: ${phase}`,()=>{const{document,ctx}=approvedNativeHandoff(phase);assert.deepEqual(check(document,ctx),{ok:true,errors:[],level:'L3',completedAt:null});});
-for(const[name,change]of[
- ['other repository',f=>{f.document.repository=f.ctx.repository='seorilabs/other';}],['other market',f=>{f.document.target=f.ctx.target='apps-in-toss';}],['different approved commit',f=>{f.document.designs[0].approvedCommit='1'.repeat(40);}],['new design identity',f=>{f.document.designs[0].id='other';f.ctx.plans.other=f.ctx.plans[f.id];delete f.ctx.plans[f.id];}],['another same-folder plan',f=>{f.document.designs[0].document='docs/design/other/design.md';f.document.designs[0].testPlan='docs/design/other/test-plan.json';}],['additional approved plan',f=>{f.document.designs.push({...f.document.designs[0],id:'D-2'});f.ctx.plans['D-2']={approved:true,plan:plan({level:'L3',environments:['android'],redesign:true})};}],['dev environment',f=>{f.ctx.plans[f.id].plan.environments.push('dev');}]
-])test(`native handoff cannot defer UI3 outside the exact approval: ${name}`,()=>{const f=approvedNativeHandoff();change(f);assert.ok(errorsOf(f.document,f.ctx).includes('THREE_UI_ROUNDS_REQUIRED'));});
-test('approved Spiritgate native handoff still requires public UI3 and both full native runs',()=>{const{document,ctx}=approvedNativeHandoff('before-release');const errors=errorsOf(document,ctx);assert.ok(errors.includes('THREE_UI_ROUNDS_REQUIRED'));assert.ok(errors.includes('RUN_COVERAGE android create'));assert.ok(errors.includes('RUN_COVERAGE ios create'));});
-test('a matching handoff identity cannot supply its own approval proof',()=>{const f=approvedNativeHandoff();f.ctx.plans[f.id].approved=false;assert.ok(errorsOf(f.document,f.ctx).includes(`TEST_PLAN_UNAPPROVED ${f.id}`));});

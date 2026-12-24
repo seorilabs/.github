@@ -186,26 +186,6 @@ v2의 선택 `invalidInitialReviewHistory`는 SHA와 계획 및 실행 시각을
 
 이 최초 기록은 정상 3회에 0회로 세고 번호 1, 2, 3을 유지한다. 새 검수는 다음 실제 번호부터 이어지며, 같은 현재 후보의 모든 UI 기능을 독립 실행하고 기능과 UX가 모두 통과한 완전 회차를 최소 3개 요구한다. 실패나 차단된 완전 회차도 원래 번호와 판정으로 보존하되 통과 횟수에 넣지 않고, 후속 실제 검증 근거를 `resolutionEvidence`로 연결해야 한다. 마지막 회차는 통과해야 하며 추가 실행은 실제 승인 상한 안에서만 한다. 추가 승인은 마지막 원본 실행 및 실제 검토와 정정 뒤, 각 새 계획 전에 있어야 한다. 원본의 잘못된 순서는 현재 회차에 허용하지 않는다. 새 회차의 후보, 전체 기능, 독립성, 계획과 실행 순서, 168시간, 승인 상한과 플랫폼 및 출시 검사는 유지한다. 원본의 재개나 추가 회차를 이 필드만으로 승인하지 않는다.
 
-## 승인된 과거 회차 범위 예외
-
-[Lizard Tycoon 1.9.0의 사용자 승인](../design/2026-10-19-lizard-190-historical-coverage/design.md)은 후보 `055aae4422610e279417f3f3a7d2b9007cb1754d`와 중앙에 등록된 마켓별 실제 근거 해시에만 적용한다. 정상 v2 검증을 먼저 실행하며, 현재 후보의 마지막 회차 기능과 UX가 통과하고 과거 `ux-1`, `functional-4`, `ux-4`의 범위 오류 세 개만 남을 때 `human_exception` 결정을 반환한다. 원래 failed 판정은 `originalVerdict`에 보존하며 CLI에도 출력한다.
-
-다른 후보, 태그, 자료, 오류와 만료는 허용하지 않는다. 빌드와 테스트 업로드에만 적용하며 before-release와 공개 배포인 web 및 service의 before-deploy는 거절한다. 기존 실패와 당시 실제 범위를 고쳐 쓰지 않으며 CI, 실행자, 최종 회차, 플랫폼과 출시 검사는 유지한다. Google Play before-deploy 예외는 [승인된 내부 업로드 설계](../design/2026-10-19-lizard-190-internal-upload-scope/design.md)에 따라 실제 트랙 internal과 작업 upload만 허용한다. 두 관측값이 없거나 승격이면 원래 실패를 유지한다. 새 생략 flag는 없다. [중앙 grant](../../contracts/historical-review-coverage/lizard-tycoon-1.9.0.json)는 현재 CI의 168시간 기한 이내에서만 유효하고 만료 후 제거 대상이다. 일반 제품과 v1의 검증 동작은 바뀌지 않는다.
-
-### 장난감 포장소 Android 빌드 한정 승인
-
-사용자는 후보 `04a9d3776d56fd11d6d93025f09b233b9ded2ed3`의 서명 AAB 생성을 승인했다. 이전 후보의 2회차 종료 뒤에 3~5회 승인을 받았고 4회차 계획보다 앞섰지만, 후보 교체 뒤 4회차를 이력으로 읽으면 최초 3회 종료에 대한 시각 기준이 달라져 `EXTRA_ROUND_APPROVAL_REQUIRED`가 발생한다. 원래 승인 시각과 4회차 실패, 현재 후보의 5~7회 통과를 모두 보존한다. [출시 승인 기록](https://github.com/seoleeapps/parcel-shift/issues/1)
-
-빌드 전 검증을 먼저 실행한다. `v1.0.0` Android 근거의 등록 해시가 일치하고 승인 시점 오류만 남으면, 3·4회차가 같은 후보였는지 확인하고 다른 후보에서 완료한 직전 회차 종료 이후의 승인 시각과 한도를 대조해 `human_exception`으로 기록한다. 원래 검증 결과와 나머지 검사 조건을 유지한다. 업로드와 공개에는 정상 검증이 필요하다. [Android 빌드 승인](../../contracts/historical-review-coverage/toybox-dispatch-1.0.0-android-build.json)은 2026-12-10 14:31:48 UTC에 만료된다.
-
-### 장난감 포장소 Google Play 1.1.0의 과거 승인 시점 정정
-
-Google Play 첫 공개를 요청한 사용자가 2026-12-10 02:00:50 UTC에 과거 4회차 정정과 새 검수 8~10회, 제한된 Android 확인을 승인했다. 고정 후보는 `381365c3fbbb36d4285cd01cfd7db11b6670125b`다. 이 범위는 [앱 출시 계획](https://github.com/seoleeapps/parcel-shift/pull/9)에 기록한다.
-
-공용 검증기는 1.1.0의 고정 후보와 Google Play에만 과거 4회차의 원래 승인을 인정한다. 승인 시각 2026-12-09 13:46:19 UTC는 이전 후보 2회차 종료 뒤이면서, 다음 후보의 4회차 계획 13:51:59 UTC보다 앞선다. 과거 1~4회차와 해당 승인 원본의 해시를 검증하고 시각과 실패 판정은 보존한다. 과거 5~7회차도 이력으로 유지하며, 현재 후보에서는 별도의 8~10회차가 모두 통과해야 한다. [범위 영수증](../../contracts/historical-review-coverage/toybox-dispatch-1.1.0-play-approval-correction.json)
-
-시점을 바로잡는 항목은 과거 4회차 승인 하나다. 검수 독립성, 순서와 승인 상한, 후보 결속, 168시간과 실기기 하한을 확인하는 정상 검사로 빌드, 내부 업로드와 프로덕션 제출을 판단한다. 이전 1.0.0 산출물 전용 승인의 판정과 범위는 유지한다. 정정 기록의 적용 기한은 2026-12-17 02:00:50 UTC다.
-
 ## 실행과 단계별 검사
 
 UI와 서비스 기능을 함께 바꾼 후보는 근거의 `productKind: "mixed"`와 기능 목록의 `runtimeKind: "service"`를 사용한다. mixed에서 runtimeKind를 생략한 기능은 ui다. 두 종류의 기능과 실제 실행을 모두 요구하며 service-runtime은 service 기능만, 브라우저와 Editor 등 UI 실행은 ui 기능만 충족한다. 후보, 독립성, 하한과 기한은 그대로 검사한다. UI 개편의 독립 3회는 UI 기능 전체를 다루며 서비스 실행으로 대신할 수 없다. 서비스 기능도 별도 실제 실행이 필요하다. 기존 ui/service 근거의 의미는 바뀌지 않는다.
@@ -225,7 +205,6 @@ UI와 서비스 기능을 함께 바꾼 후보는 근거의 `productKind: "mixed
 | `before-build`, `before-deploy` | 중앙 빌드·업로드 workflow, Xcode Cloud 훅 | 계획의 개발 환경 실행. 실기기 실행은 아직 없어도 된다 |
 | `before-release` | Play production 승격 workflow, App Store·앱인토스 심사 제출 직전 로컬 실행 | 계획의 모든 실행(실기기 포함)과 하한, 출시 범위(`release.markets`에 대상 마켓, `until`이 `test-track`이 아님) |
 
-Spiritgate의 Mac-only 생략 후 통합 승인 계획(`2026-10-16-native-release-handoff`, 승인 커밋 `cfe7ee914c980f39d8bf6ca062f86eb1912606fe`의 같은 폴더 `design.md`/`test-plan.json` 하나)에 한해, `google-play`/`app-store`의 dev 없는 계획은 `before-build`/`before-deploy` UI3 횟수를 실제 기기 실행과 같은 공개 전 단계로 미룬다. 앞선 승인 계획·원문 조회와 후보 조상 검증을 그대로 통과해야 하며, 다른 repo/새 계획/다른 마켓·단계 또는 `dev` 포함 계획의 기존 조기 UI3 조건은 유지한다. 기록한 회차의 순서·독립성·승인·실패 해결 검사는 어느 단계에서도 생략하지 않는다. 공개 전 UI3·인수조건·TDD·L3·실기기 하한·공개 전체 회귀는 그대로다.
 | `web`·`service`의 `before-deploy` | 공개 배포 workflow | 모든 실행과 출시 범위(테스트 채널이 없다) |
 
 개발 전용 후보는 마켓 작업 진입용 `before-build`, `before-deploy`, `before-release`에서 모두 `RELEASE_NOT_AUTHORIZED development-only`로 차단한다. 테스트 채널과 web, service도 포함한다. 로컬 개발 테스트와 PR 정적 검사는 계속 실행하며, 이를 위해 가짜 출시 근거를 만들지 않는다.
@@ -314,17 +293,13 @@ node scripts/release/verify-development-evidence.mjs \
 
 첨부 내용만으로 실제 플레이나 사람 승인을 증명하지 않는다. 작성자와 독립 검수자는 승인·실행·접근 가능한 증거를 확인할 책임이 있다.
 
-### v1 근거 과도기
-
-`schemaVersion: 1` 근거(UI 3회 + 전체 Editor E2E)는 계약의 `legacyEvidence.acceptedUntil`(2026-10-22T00:00:00Z)까지 이전 규칙으로 검증한다. 출시 직전 단계에서는 v1 근거를 배포 직전 근거로 본다. 그 시각 이후에는 `EVIDENCE_V1_RETIRED`로 거절하며, 이후 v1 분기([development-evidence-v1.mjs](../../scripts/release/development-evidence-v1.mjs), [v1 schema](../../contracts/development-evidence-v1.schema.json))를 지우는 PR을 올린다.
-
 ## 자율 처리와 적용
 
 [지정된 Codex 클라우드 예약 작업](autonomous-issue-routine.md#지정된-codex-클라우드-예약-작업)은 `autonomousImplementation.scheduledException`이 가리키는 조건을 충족하면 위 설계 및 테스트 계획의 개별 사람 승인 절차만 생략한다. 설계와 계획을 먼저 커밋하고 검증과 PR 병합까지 진행한다. 기기 사용과 출시 권한은 포함하지 않는다.
 
 그 밖의 경우 자율 이슈 계약 v4는 승인 설계 없는 항목의 **설계 작성**과 **코드 구현**을 구분한다. 접수·근거 조사·설계 초안과 테스트 계획 초안은 가능하지만 구현 전 사람 검토를 기다린다. 해당 항목에 승인 대기를 기록하고 다른 미시도 적격 항목으로 진행한다. 승인된 범위에서는 TDD·계획한 실행·PR·CI·병합을 계속하고, 승인된 계획의 `release`가 객체이면 그 끝 지점까지 진행한다. `release: null`이면 병합까지 진행한다. 계획한 환경을 그 실행 환경에서 쓸 수 없으면 정지 조건 3으로 멈춘다. 기존 lease, 우선순위, 동시 처리 1개를 유지한다. 기존 v2/v3 의미로 자동 구현하지 않는다.
 
-신규 착수부터 적용한다. 이미 승인된 v1 설계로 진행 중인 작업은 테스트 계획을 더해 다시 승인받거나 과도기 동안 v1 근거로 마친다. 완료 이력에 새 승인이나 가짜 검수 기록을 소급 작성하지 않는다. 문서·정책만의 변경에 제품 실행 기록을 만들어 붙이지 않는다. 템플릿·검증기 테스트와 실제 제품 검수 완료는 별도로 보고한다.
+신규 착수부터 적용한다. 이미 승인된 v1 설계로 진행 중인 작업은 테스트 계획을 더해 다시 승인받는다. 완료 이력에 새 승인이나 가짜 검수 기록을 소급 작성하지 않는다. 문서·정책만의 변경에 제품 실행 기록을 만들어 붙이지 않는다. 템플릿·검증기 테스트와 실제 제품 검수 완료는 별도로 보고한다.
 
 릴리스 계약 v2는 public/private Apple 실행 경로와 필수 개발 검수 gate를 명시한다. 계약 ID `org-v1`은 기존 앱 manifest의 조직 정책 식별자로 유지하며, 읽는 계약의 schemaVersion은 2로 고정해 구분한다. 오래된 executor 필드의 의미를 조용히 재사용하지 않는다.
 
@@ -336,53 +311,4 @@ Reascend `v1.1.0`·`v1.1.1`과 Match Symbols iOS `v1.1.7`의 릴리스 예외는
 
 정상 검증의 Xcode Cloud `completed_at`과 `--after`는 실행 기록의 마지막 완료 시각과 빌드 전 완료 시각을 대조하는 일반 지원으로 유지한다.
 
-## 첫 내부 TestFlight 검수 시점 예외
-
-> 등급제에서는 iOS 실기기 실행을 TestFlight 빌드에서 하고 `before-release`에서 확인하므로, 계획에 `ios`를 두면 이 예외 없이 같은 순서로 진행한다. 이 장치는 Editor 근거를 v1으로 검사하므로 v1 근거가 끝나는 2026-10-22 이후 v1 분기와 함께 지운다([#249](https://github.com/seorilabs/.github/issues/249)). 새 grant는 그 전 첫 내부 TestFlight 한 건에만 쓴다.
-
-Spiritgate 1.1.0의 기존 App Store profile에는 USB 설치 권한이 없어, [승인된 제안](../design/2026-10-14-spiritgate-internal-testflight/design.md)의 첫 내부 TestFlight 한 건에만 iPhone 기반 검수 시점을 설치 뒤로 옮긴다. `internalTestflightBootstrap`의 중앙 reviewed grant와 명시적 `--internal-testflight-bootstrap-id` 입력이 필요하다. 기본 정상 검증 실패를 자동 우회하지 않는다. 현재 등록 목록이 비어 있으면 모든 ID는 차단된다.
-
-같은 후보·설정·28기능 inventory·원본 실패/부분/차단·독립 UI4·실제 Editor 전체 E2E·Android 기반 검수·원문 승인·168시간을 결속한다. 두 단계에서 검토된 중앙 소스와 최신 grant의 불변/철회, 실제 working tree, Apple의 app/product/workflow/수동 태그/첫 CI run을 확인한다. before-deploy는 기존 프로덕션 profile bytes와 실제 서명 앱·버전·SDK/privacy·같은 before-build 영수증이 필요하다. 원래 iPhone 미검수는 `deferred`, 제품 E2E는 `blocked`, 판단은 `human_exception`으로 보존한다.
-
-Apple의 단일 archive action은 `INTERNAL_ONLY`여야 한다. 처리된 빌드 역시 `INTERNAL_ONLY`와 VALID, 같은 성공 CI run의 build 관계를 확인한 뒤 기존 내부 그룹에만 연결한다. 내부 예외 결과는 외부 TestFlight·App Review·공개 gate가 아니다. 실제 iPhone와 전체 기능 E2E·정상 중앙 검증을 완료한 뒤 공개용 새 archive를 진행한다. 등록은 실제 근거가 확정된 별도 reviewed grant를 요구하고, 새 후보·다른 source/run·만료·철회·조회 실패는 차단한다.
-
-### 별도 승인된 UI5 기록
-
-[승인된 UI5 설계](../design/2026-10-14-spiritgate-ui5/design.md)에 따라 첫 내부 grant의 `approvedUiRounds`는4 또는5이며 실제 기록 수와 같아야 한다. 5는 별도 승인·정확한 제안·후보·설정·원래 시점 예외 승인 hash를 중앙 검토본과 최신main에 결속한다. 기존 UI4 단일 승인 시각을 고치지 않고 `additionalIterationApprovals`에 새 승인을 보존한다. 승인전 실행·UI5 승인만으로 UI6 실행·168시간 연장·원본 실패 은폐를 허용하지 않으며, 등록 목록이 비어 있으면 실행은 여전히 차단된다.
-
-### 별도 승인된 UI6 기록
-
-[승인된 UI6 설계](../design/2026-10-15-spiritgate-ui6/design.md)는 정확한6회만 추가한다. 기존4/5회 경로의 후보·설정 비교는 유지한다. 6회는 `ui6ApprovalFile`·`ui6ApprovalSha256`와 정확한 제안, 현재 후보·설정에 별도로 결속한다. UI5 원문 승인·제안과 실제 `historicalUi5`의 source/configuration 자산 bytes를 보존해 과거 후보를 새 후보로 소급 변경하지 않는다. UI6 승인은 UI5 승인·source snapshot·configuration hash도 참조한다. 원래4/5회 승인 시각·실패·예산을 보존하고 4·5·6회 각각210분 상한, 최신 기능/UX·실제 Editor 전체 E2E·Android 기반4·기존168시간을 검사한다. UI7·실기기 면제·공개 예외는 추가하지 않는다. registry가 비어 있으면 검증기 지원만으로 실행은 허용되지 않는다.
-
-### 별도 승인된 UI7·UI8과 과거 실패 결속
-
-[UI7](../design/2026-10-15-spiritgate-ui7/design.md)·[UI8](../design/2026-10-15-spiritgate-ui8/design.md)은 각 별도 사람 승인과 정확한 제안·실제 source/configuration으로7·8회를 순서대로 허용한다. UI7 경로는 UI6 원본 실패5종, UI8 경로는 UI7 원래/수정 후보·설정과12개 원본 자산을 typed historicalUi7로 검증한다. UI7의 원문 null 승인·두 후보의 실패/미완료·원래180분/210분과 intent 기준 단1회30분 재확인·실제 종료를 유지하며 새 후보의 전체 PASS로 소급 합산하지 않는다. UI8의 별도 창 입력 진단1회15분은 본180분 안에 포함한다. 이전 회차와 마지막 검수·별도 E2E·Android·원래 만료·168시간·서명·iPhone·정상 v2/L3/공개 조건은 불변이며 registry가 비어 있으면 빌드를 허용하지 않는다. UI9나 시간 연장 승인은 포함하지 않는다.
-
-### 별도 UI9 승인과 같은 회차의 입력 인계
-
-[UI9 설계](../design/2026-10-16-spiritgate-ui9/design.md)는 과거 UI8의 차단·제품 실행0·원래 진단/본/총 시계·정확 PID 종료·manifest를 typed historicalUi8 원본8종에 결속한다. UI9의 최초 사전 승인과 같은 회차 도중의 별도 사람→독립 agent 입력 인계는 서로 다른 시각·원본 hash로 보존한다. 후보·QA 설정·시작·180/210분 마감·helper를 바꾸지 않으며 과거 사람 조작이나 저자 입력 확인을 독립 agent PASS로 소급하지 않는다. 별도 구현/리뷰 승인은 실행 승인 시각을 다시 쓰지 않는다.
-
-현재 UI9는 원래 마감이 지난 미완료 이력이다. 이 코드 지원은 재개·UI10·시간 연장·실제 PASS·grant 등록을 허용하지 않는다. 이전 승인/실패·마지막 기능/UX·별도90분 E2E·Android 기반4·원래 만료/168시간·한 Cloud/업로드·정확 서명·iPhone·정상v2/L3/공개 조건과 빈 registry를 유지한다.
-
-### 별도 UI10 승인과 만료된 UI9 이력
-
-[UI10 설계](../design/2026-10-16-spiritgate-ui10/design.md)는 정확한10회 사전 승인과 별도 QA 후보·설정을 결속한다. typed historicalUi9는13개 원본과 불변 UI9 승인·입력 인계·늦은 구현 승인을 확인한다. UI9는 원래 cap을 넘긴 종료/최종보고·미완료·0PASS로 유지하며 마지막 실제 입력≤원래 cap, 기한 후 입력0/새Run0과 늦게까지 살아 있던 프로세스의 실제 소유 종료를 구분한다. 과거9의 completedAt은 실제 늦은 finalizedAt이며210분 안 완료로 바꾸지 않는다. 공통4~8과 마지막10의210분, 이전 실패/원문, 마지막 기능/UX·별도90분 E2E·Android 기반4·원래 만료/168시간·한 Cloud/업로드·정확 서명·iPhone·정상v2/L3/공개 조건은 불변이다. UI11·시간 연장·추가 진단은 승인하지 않았고 registry가 비어 있으면 여전히 빌드할 수 없다.
-
-[Mac Editor 생략의 제한 결속](../design/2026-10-16-spiritgate-mac-editor-skip/design.md)은 사용자 직접 선택에 따라 막힌 Editor UI/E2E만 `skipped_incomplete`/`skipped`로 보존한다. 원래 UI10 승인·첫 실패·0PASS·원본6종·source/helper·소유 종료·두 manifest와 별도 Mac skip 승인/현재 후보를 모두 대조한 opt-in 첫 내부1.1.0에만 적용한다. 실제 같은 후보의 Android 기반4 전체 통과가 필요하며 결과 완료시각은 그 실제 Android 완료시각이다. dev 실행 통과나 제품 E2E 통과로 표시하지 않는다. 기존 v1/회차 승인과 실패는 불변이고 새로운 Editor 회차·가드 보정·만료 연장을 허용하지 않는다. 원래1후보/1Cloud/1업로드·168시간·v1 종료·정확 signed artifact·동일 build 검증, `nativeQaWaived=false`·`productE2eStatus=blocked`·`publicReleaseAllowed=false`와 iPhone/정상 v2·L3·독립 UI3·전체 native E2E/공개 검증은 유지한다. 실제 최종 증거 등록 전에는 registry가 비어 있어 빌드할 수 없다.
-
-
-### 첫 내부 Spiritgate 1.1.0 실제 등록
-
-[별도 승인된 최소 보정](../design/2026-10-16-spiritgate-failed-history-grant/design.md)으로 `spiritgate-1.1.0-first-internal` 한 grant를 `contracts/development-workflow.yaml`의 `grantRegistry`에 등록했다. 위 단계별 문서의 빈 registry 조건은 등록 전 상태를 설명한다. 이 등록은 고정 dc7ebea/v1.1.0과 원래 만료·한 Cloud/한 업로드, 기존 production 서명, 원문94개와 정정 집계 해시에 한정한다. 실패 UI6의 분리 창→내장 창 이력은 Mac skip 및 기능·UX 모두 failed일 때만 대조하며 원래 실패를 통과로 승격하지 않는다. 실제 reviewed main과 Cloud 실행·산출물·서명·TestFlight 상태 검사가 별도로 필요하고, iPhone·정상v2/L3·E2E·공개 검증은 면제되지 않는다. registry의 JSON 경로 배열은 기존 schema의 pattern/uniqueItems로 검증하며 schema를 확장하지 않는다.
-
-### Lizard Tycoon 1.9.1 연결 이력
-
-1.9.1 전용 예외의 승인과 범위는 [공개 연결 설계](../design/2026-10-19-lizard-191-public/design.md), 제거 조건과 결과는 [종료 설계](../design/2026-10-19-lizard-191-retire/design.md)에 보존한다. 활성 예외는 현재 grantRegistry를 따르며, 제거 전 원본은 [1feb44e의 grant](https://github.com/seorilabs/.github/blob/1feb44e448f289340bea89db1f0f74df846aecdc/contracts/historical-review-coverage/lizard-tycoon-1.9.1.json)에서 확인한다. 과거 실패와 근거 SHA를 정상 통과로 고치지 않는다.
-
-[별도 승인된 App Store 연결](../design/2026-10-19-lizard-ios191/design.md)은 같은 제품 후보의 심사 한 건에만 적용한다. 원래 UI와 현재 CI의 세 과거 범위 오류만 허용하며, 별도 네이티브 문서를 정상 검증해 iOS 실제 SDK4개 미실행을 제출 전에 차단한다. 기존 Android 연결을 재활성화하지 않는다. 앱의 읽기 전용 토큰으로 실행하는 검증 전용 workflow는 마켓 빌드나 업로드를 수행하지 않는다.
-
-[1.9.1 사용자 실행 대체 승인](../design/2026-10-19-lizard-ios191-owner/design.md)은 고정 App Store1.9.1(56) 제출 한 건에만 적용한다. 사용자 원문과 서버 SSV 및 지급, ASC 빌드, 제안과 승인 bytes를 reviewed grant에 결속한다. 사용자 기록을 일반 `runs`나 독립 검수 PASS로 만들지 않고 원래 native 오류와 `human_exception`을 보존한다. 추가 기기 사용과 만료 연장은 없다. 실제 제출 또는 원래 만료 뒤 전용 연결을 제거한다.
-
-App Store1.9.1(56)의 실제 심사 접수 뒤 [종료 설계](../design/2026-10-19-lizard-ios191-retire/design.md)에 따라 iOS 전용 연결과 grant, 임시 CLI 입력을 제거했다. 위 연결 및 사용자 대체 승인 문단은 종료 이력이며 활성 예외가 아니다. 정상 native 원래 실패와 승인 대체 판정을 보존한다.
-
-종료 전 iOS 승인 및 사용자 대체 grant 원본은 [24c559f의 고정 grant](https://github.com/seorilabs/.github/blob/24c559f39731b916404fab72e6c292555ab24e92/contracts/historical-review-coverage/lizard-tycoon-ios-1.9.1.json)에 보존한다.
+2026-12-24에는 만료된 앱별 예외(Betta 내부 배포 11건, Spiritgate 첫 TestFlight 1건, Lizard Tycoon 1건과 장난감 포장소 2건의 과거 회차)와 `schemaVersion: 1` 근거를 전용 코드, workflow 입력과 함께 지웠다([#249](https://github.com/seorilabs/.github/issues/249)). 원본 코드와 등록 기록은 [삭제 직전 커밋](https://github.com/seorilabs/.github/tree/b4b80614ad1b2d4996f650b3cd71700d57216e4f)에, 승인 설계는 `docs/design/`에 남는다. iOS 실기기 실행이 TestFlight 빌드에서만 가능하면 예외 대신 계획에 `ios`를 두고 `before-release` 전에 실행한다.

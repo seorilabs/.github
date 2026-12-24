@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { githubDownload, githubJson, githubPaginate, resolveToken } from '../github-rest.mjs';
 import { carriedForwardFeatures } from './carry-forward.mjs';
-import { validateLegacyEvidence } from './development-evidence-v1.mjs';
-import { applyHistoricalReviewCoverage, confirmHistoricalApproval } from './historical-review-coverage.mjs';
 import { computeFloor, DEVICE_ENVIRONMENTS, environmentOf, highestLevel, mergeTestPlans, policy, RELEASE_ONLY_TARGETS,
   testPlanProblems, validInventory } from './test-plan.mjs';
 
@@ -14,7 +12,6 @@ const schema = JSON.parse(readFileSync(new URL('../../contracts/development-evid
 const checkSchema = new Ajv2020({ allErrors: true }).compile(schema);
 const MAX_RUN_AGE_MS = policy.runs.maxAgeHours * 60 * 60 * 1000;
 const ROUNDS = policy.redesignReview.rounds;
-const LEGACY_ACCEPTED_UNTIL = Date.parse(policy.legacyEvidence.acceptedUntil);
 // compare API는 변경 파일을 최대 300개만 준다. 300개면 잘렸을 수 있으므로 판정 불가로 보고, 로컬 git 비교도 같은 기준을 쓴다.
 const COMPARE_FILE_LIMIT = policy.floors.compareFileLimit;
 const INVENTORY_PATH = policy.runs.featureInventory;
@@ -30,15 +27,6 @@ const CI_EXECUTOR = policy.runs.ciExecutor.executor;
 const withinCompareLimit = files => files.length < COMPARE_FILE_LIMIT ? files : null;
 const sameFolder = design => design.testPlan === `${String(design.document).split('/').slice(0, 3).join('/')}/test-plan.json`;
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-export function validateDevelopmentEvidence(document, context) {
-  if (document?.schemaVersion === 1) {
-    const now = Date.parse(context.now ?? new Date().toISOString());
-    if (!(now < LEGACY_ACCEPTED_UNTIL)) return { ok: false, errors: ['EVIDENCE_V1_RETIRED'] };
-    return validateLegacyEvidence(document, context);
-  }
-  return applyHistoricalReviewCoverage(document, context, validateTestLevelEvidence(document, context));
-}
 
 // 알려진 최초 기록의 잘못된 판정과 시각은 보존한다. 새 검수의 통과 횟수에는 넣지 않는다.
 function checkInvalidInitialHistory(document, { ui, redesign, errors, now }) {
@@ -74,7 +62,7 @@ function checkInvalidInitialHistory(document, { ui, redesign, errors, now }) {
 }
 
 // 재설계 3회 검수는 v1 회차 규칙을 그대로 쓴다. 회차를 기록했다면 횟수와 상관없이 순서·독립성·해결 여부를 확인한다.
-function checkReviewRounds(document, { redesign, coreFeatures, carried, inventoryIds, times, errors, now, context }) {
+function checkReviewRounds(document, { redesign, coreFeatures, carried, inventoryIds, times, errors, now }) {
   const ui = document.productKind !== 'service';
   if (!ui && document.reviewRounds.length !== 0) errors.push('SERVICE_WITH_UI_ROUNDS');
   const hasInterruption = document.reviewRounds.some(round => round.interruption);
@@ -164,7 +152,6 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
   ].sort((a, b) => a.round.number - b.round.number);
   const originalApprovalEnd = history.length ? incompleteEnd
     : Date.parse(historicalRounds.find(({ round }) => round.number === ROUNDS)?.round.completedAt ?? '1970-01-01T00:00:00Z');
-  let historicalApprovalCorrection;
   historicalRounds.forEach(({ round, implementer, originalReportSha256, interrupted }, index) => {
     if (!interrupted && round.interruption) errors.push('REVIEW_RECOVERY_INTERRUPTED_HISTORY');
     if (interrupted) {
@@ -184,11 +171,7 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
       if (round[aspect].status !== 'passed' && !round[aspect].resolutionEvidence?.trim()) errors.push(`REVIEW_RECOVERY_UNRESOLVED_COMPLETED ${round.number}-${aspect}`);
     }
     // Its original approval must precede its own plan; a later replacement approval cannot authorize it.
-    if ((round.number > ROUNDS || history.length) && !approvedBefore(round, originalApprovalEnd)) {
-      const correction = !interrupted && confirmHistoricalApproval(document, context, round);
-      if (correction) historicalApprovalCorrection = correction;
-      else errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
-    }
+    if ((round.number > ROUNDS || history.length) && !approvedBefore(round, originalApprovalEnd)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
   });
   const historicalEnd = previousEnd;
   const strictCurrent = history.length > 0 || historicalRounds.length > 0 || invalidInitial.count > 0 || hasInterruption;
@@ -217,12 +200,11 @@ function checkReviewRounds(document, { redesign, coreFeatures, carried, inventor
       if (!approvedBefore(round, history.length || historicalRounds.length || invalidInitial.count ? historicalEnd : null)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
     }
   });
-  return historicalApprovalCorrection;
 }
 
 // context.plans[designId] = { approved, plan }: approvedCommit이 후보의 조상이고 그 커밋에서 읽은 계획일 때만 approved다.
 // context.changes[baseline] = 기준 태그부터 후보까지 바뀐 파일 목록, 비교할 수 없으면 null.
-function validateTestLevelEvidence(document, context) {
+export function validateDevelopmentEvidence(document, context) {
   const errors = [];
   if (!checkSchema(document)) {
     return { ok: false, errors: [...new Set(checkSchema.errors.map(e => `EVIDENCE_SCHEMA ${e.instancePath || '/'}: ${e.keyword}`))] };
@@ -357,12 +339,7 @@ function validateTestLevelEvidence(document, context) {
   }
 
   const coreFeatures = features.filter(f => mixed ? uiIds.has(f.id) : f.core).map(f => f.id).filter(id => !usable.has(id));
-  // 승인된 Spiritgate Mac 생략 계획만 native 테스트 빌드 뒤 UI3를 수행한다. 다른 계획의 순서는 바꾸지 않는다.
-  const nativeHandoff = document.repository === 'seorilabs/spiritgate-defenders' && ['google-play','app-store'].includes(target)
-    && ['before-build','before-deploy'].includes(phase) && !releasePhase && !merged.environments.includes('dev') && document.designs.length === 1
-    && document.designs.every(d => d.id === '2026-10-16-native-release-handoff' && d.approvedCommit === 'cfe7ee914c980f39d8bf6ca062f86eb1912606fe'
-      && d.document === 'docs/design/2026-10-16-native-release-handoff/design.md' && d.testPlan === 'docs/design/2026-10-16-native-release-handoff/test-plan.json');
-  const historicalApprovalCorrection = checkReviewRounds(document, { redesign: merged.redesign && !nativeHandoff, coreFeatures, carried: new Set(), inventoryIds: mixed ? uiIds : inventoryIds, times, errors, now, context });
+  checkReviewRounds(document, { redesign: merged.redesign, coreFeatures, carried: new Set(), inventoryIds: mixed ? uiIds : inventoryIds, times, errors, now });
 
   if (releasePhase && merged.releaseAllowed) {
     if (!merged.markets.includes(target)) errors.push(`RELEASE_NOT_AUTHORIZED market ${target}`);
@@ -372,8 +349,7 @@ function validateTestLevelEvidence(document, context) {
     if (target === 'google-play' && !(rollout <= merged.rollout)) errors.push(`RELEASE_NOT_AUTHORIZED rollout ${rollout} > ${merged.rollout}`);
   }
   const unresolved = [...new Set(errors)];
-  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt,
-    ...(historicalApprovalCorrection ? { historicalApprovalCorrection } : {}) };
+  return { ok: unresolved.length === 0, errors: unresolved, level, completedAt };
 }
 
 const EVIDENCE_ARCHIVE_TAG = 'development-evidence';
@@ -505,15 +481,6 @@ async function findEvidenceArchive(repository, request) {
 }
 
 export async function verifyReleaseDevelopmentEvidence(options) {
-  if(options.bettaBootstrapId){
-    if(options.bootstrapId) throw new Error('INVALID_EVIDENCE_ARGUMENT');
-    const {verifyBettaInternalBootstrap}=await import('./betta-internal-execution.mjs');
-    return verifyBettaInternalBootstrap(options);
-  }
-  if (options.bootstrapId) {
-    const { verifyInternalTestflightBootstrap } = await import('./internal-testflight-bootstrap.mjs');
-    return verifyInternalTestflightBootstrap(options);
-  }
   const { repository, tag, sourceSha, target, phase, token, env = process.env, fetchImpl = globalThis.fetch } = options;
   if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u.test(repository ?? '') || !SHA_PATTERN.test(sourceSha ?? '') || !PHASES.includes(phase) || !TARGETS.includes(target) || !tag) throw new Error('INVALID_EVIDENCE_CONTEXT');
   const request = { token, env, fetchImpl };
@@ -542,47 +509,24 @@ export async function verifyReleaseDevelopmentEvidence(options) {
   const ciRuns = await readCiRuns(document, request);
   const result = validateDevelopmentEvidence(document, { ...options, featureInventory, ...remote, ciRuns });
   if (!result.ok) throw new Error(result.errors.join('\n'));
-  return { ...result, assetId: asset.id, completedAt: document.schemaVersion === 1 ? document.e2e.completedAt : result.completedAt };
+  return { ...result, assetId: asset.id };
 }
 
 export async function runDevelopmentEvidenceCli(argv, env = process.env) {
   const args = new Map();
   const allowed = new Set(['file', 'feature-inventory', 'repo', 'tag', 'sha', 'target', 'phase', 'configuration-fingerprint',
-    'rollout', 'play-track', 'play-operation', 'internal-testflight-bootstrap-id', 'betta-internal-bootstrap-id', 'producer-run-id', 'verifier-sha', 'report', 'artifact-receipt', 'artifact-file', 'app-repository', 'after']);
+    'rollout', 'after']);
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]?.replace(/^--/u, '');
     if (!argv[i]?.startsWith('--') || !allowed.has(key) || !argv[i + 1] || argv[i + 1].startsWith('--') || args.has(key)) throw new Error('INVALID_EVIDENCE_ARGUMENT');
     args.set(key, argv[i + 1]);
   }
   const context = { repository: args.get('repo') ?? env.GITHUB_REPOSITORY, sourceSha: args.get('sha'), target: args.get('target'), tag: args.get('tag'), phase: args.get('phase'), configurationFingerprint: args.get('configuration-fingerprint'), requireUi: args.get('target') !== 'service' };
-  context.playTrack = args.get('play-track');
-  context.playOperation = args.get('play-operation');
   if (args.has('rollout')) {
     const rollout = Number(args.get('rollout'));
     if (!/^(0(\.\d+)?|1(\.0+)?)$/u.test(args.get('rollout')) || !(rollout > 0 && rollout <= 1)) throw new Error('INVALID_EVIDENCE_ARGUMENT');
     context.rollout = rollout;
   }
-  if(args.has('betta-internal-bootstrap-id')){
-    if(['internal-testflight-bootstrap-id','file','feature-inventory','verifier-sha','artifact-receipt','after','rollout'].some(key=>args.has(key))) throw new Error('INVALID_EVIDENCE_ARGUMENT');
-    const {verifyBettaInternalBootstrap}=await import('./betta-internal-execution.mjs');
-    const result=await verifyBettaInternalBootstrap({...context,env,bettaBootstrapId:args.get('betta-internal-bootstrap-id'),
-      producerRunId:args.get('producer-run-id'),appRepository:args.get('app-repository'),artifactFile:args.get('artifact-file')});
-    if(args.has('report')) writeFileSync(args.get('report'),`${JSON.stringify(result,null,2)}\n`);
-    process.stdout.write(`Betta 내부 배포 human_exception: ${context.target}; 제품 E2E blocked; 공개 불가\n`);
-    return result;
-  }
-  if(args.has('producer-run-id')) throw new Error('BETTA_INTERNAL_BOOTSTRAP_ID_REQUIRED');
-  if (args.has('internal-testflight-bootstrap-id')) {
-    if (args.has('file')) throw new Error('INVALID_EVIDENCE_ARGUMENT');
-    const { verifyInternalTestflightBootstrap } = await import('./internal-testflight-bootstrap.mjs');
-    const result = await verifyInternalTestflightBootstrap({ ...context, tag: args.get('tag'), env,
-      bootstrapId: args.get('internal-testflight-bootstrap-id'), verifierSha: args.get('verifier-sha'),
-      appRepository: args.get('app-repository'), artifactFile: args.get('artifact-file'), artifactReceipt: args.get('artifact-receipt') });
-    if (args.has('report')) writeFileSync(args.get('report'), `${JSON.stringify(result, null, 2)}\n`);
-    process.stdout.write(`검수 시점 예외 human_exception: 내부 TestFlight 한 건; 제품 E2E blocked\n`);
-    return result;
-  }
-  if (['verifier-sha', 'report', 'artifact-receipt', 'artifact-file', 'app-repository'].some(key => args.has(key))) throw new Error('INTERNAL_TESTFLIGHT_BOOTSTRAP_ID_REQUIRED');
   if (!PHASES.includes(context.phase) || !TARGETS.includes(context.target)) throw new Error('INVALID_EVIDENCE_CONTEXT');
   let result;
   if (args.has('file')) {
@@ -590,8 +534,7 @@ export async function runDevelopmentEvidenceCli(argv, env = process.env) {
     const featureInventory = JSON.parse(readFileSync(args.get('feature-inventory') ?? INVENTORY_PATH, 'utf8'));
     const local = readLocalContext(document, context.sourceSha, featureInventory);
     const ciRuns = await readCiRuns(document, { env });
-    const validated = validateDevelopmentEvidence(document, { ...context, featureInventory, ...local, ciRuns });
-    result = { ...validated, completedAt: document?.schemaVersion === 1 ? document?.e2e?.completedAt : validated.completedAt };
+    result = validateDevelopmentEvidence(document, { ...context, featureInventory, ...local, ciRuns });
   } else {
     result = await verifyReleaseDevelopmentEvidence({ ...context, tag: args.get('tag') ?? EVIDENCE_ARCHIVE_TAG, env });
   }
@@ -599,13 +542,7 @@ export async function runDevelopmentEvidenceCli(argv, env = process.env) {
   const after = args.get('after');
   if (after !== undefined && (!Number.isFinite(Date.parse(after)) || !(Date.parse(result.completedAt) >= Date.parse(after)))) throw new Error('EVIDENCE_COMPLETION_BEFORE_BUILD');
   if (env.GITHUB_OUTPUT && result.completedAt) appendFileSync(env.GITHUB_OUTPUT, `completed_at=${result.completedAt}\n`);
-  if (result.decisionStatus === 'human_exception') {
-    process.stdout.write(`검수 승인 예외 human_exception: ${result.exceptionId} ${context.target} ${context.phase} ${context.sourceSha}\n원래 검증 failed: ${result.originalVerdict.errors.join(', ')}\n`);
-  } else {
-    if (result.historicalApprovalCorrection) process.stdout.write(`과거 검수 승인 시점 정정: ${result.historicalApprovalCorrection}\n`);
-    process.stdout.write(`개발 검수 근거 통과${result.level ? `(${result.level})` : ''}: ${context.target} ${context.phase} ${context.sourceSha}\n`);
-  }
-
+  process.stdout.write(`개발 검수 근거 통과${result.level ? `(${result.level})` : ''}: ${context.target} ${context.phase} ${context.sourceSha}\n`);
   return result;
 }
 

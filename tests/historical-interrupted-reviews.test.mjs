@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateDevelopmentEvidence } from '../scripts/release/verify-development-evidence.mjs';
 import { ALL_FEATURES, DESIGN, context, evidence, plan, rounds, run } from './helpers/test-levels-fixture.mjs';
-import { validEvidence as legacyEvidence, context as legacyContext } from './helpers/development-evidence-fixture.mjs';
 
 // Synthetic contract fixtures only; not product execution, approval or source evidence.
 const partial = () => ({ reason: 'Process ended before remaining combinations were reviewed.',
@@ -154,9 +153,4 @@ test('existing complete-history reports without interruption keep their behavior
 test('normal v2 without history keeps its behavior', () => {
   const f = fixture();delete f.document.reviewHistoryRecovery;f.document.reviewRounds = rounds(ALL_FEATURES);f.document.additionalIterationApprovals = undefined;
   assert.equal(check(f).ok, true, JSON.stringify(check(f)));
-});
-test('legacy input lifetime and rejection of new history are unchanged', () => {
-  const ctx = { ...legacyContext, now: '2026-10-14T06:00:00Z' };assert.equal(validateDevelopmentEvidence(legacyEvidence(), ctx).ok, true);
-  const d = legacyEvidence();d.reviewHistoryRecovery = fixture().document.reviewHistoryRecovery;assert.equal(validateDevelopmentEvidence(d, ctx).ok, false);
-  assert.equal(validateDevelopmentEvidence(legacyEvidence(), { ...ctx, now: '2026-10-22T00:00:00Z' }).ok, false);
 });

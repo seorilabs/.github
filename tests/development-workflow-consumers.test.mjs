@@ -93,34 +93,14 @@ test('build-only and track promotion keep their own required phase', () => {
   assert.equal(gate.env.ROLLOUT, '${{ inputs.rollout }}');
   assert.equal(gate.if, undefined); assert.equal(gate['continue-on-error'], undefined);
 });
-test('Play 업로드와 승격은 실제 목적 트랙과 작업 종류를 근거 검증기에 전달한다', () => {
-  const upload = read('godot-deploy-google-play').jobs['build-aab'].steps
-    .find(step => step.name === 'Verify Editor E2E before-deploy');
-  assert.equal(upload.env.RELEASE_TRACK, '${{ inputs.track }}');
-  for (const track of ['', 'internal', 'production']) {
-    const capture = 'node() { printf "%s\\n" "$@"; }; git() { printf "fixture-source"; };\n';
-    const result = spawnSync('bash', ['-c', capture + upload.run], { encoding: 'utf8',
-      env: { ...process.env, RELEASE_TRACK: track, GITHUB_REPOSITORY: 'seorilabs/fixture', EVIDENCE_TAG: 'v1.9.0' } });
-    assert.equal(result.status, 0, result.stderr);
-    const args = result.stdout.trim().split('\n');
-    assert.equal(args[args.indexOf('--play-operation') + 1], 'upload');
-    if (track) assert.equal(args[args.indexOf('--play-track') + 1], track);
-    else assert.equal(args.includes('--play-track'), false);
-  }
-  assert.doesNotMatch(upload.run, /--play-track ["']?internal/u);
-  const promotion = Object.values(read('promote-google-play').jobs)[0].steps
-    .find(step => step.name === 'Verify development evidence before promotion');
-  assert.equal(promotion.env.TO_TRACK, '${{ inputs.to_track }}');
-  assert.match(promotion.run, /--play-track "\$TO_TRACK" --play-operation promote/u);
-});
 test('Xcode Cloud start verifies the exact tag candidate before the mutation', () => {
   const script = readFileSync('scripts/trigger-xcode-cloud.mjs', 'utf8');
   const gate = script.indexOf('await verifyReleaseDevelopmentEvidence');
   assert.ok(gate > script.indexOf('await resolveGitHubTagCommit'));
   assert.ok(gate < script.indexOf('appStoreConnect("/v1/ciBuildRuns"'));
 });
-// 앱 릴리스 예외는 등급제(설계 2026-10-14-test-levels 순서 3)에서 지웠다. 입력·인자·비밀값 전달이 되살아나지 않게 한다.
-const EXCEPTION_INPUTS = ['release_exception_id', 'configuration_fingerprint', 'release_verifier_sha'];
+// 앱 릴리스 예외는 등급제(설계 2026-10-14-test-levels 순서 3)와 #249에서 지웠다. 입력·인자·비밀값 전달이 되살아나지 않게 한다.
+const EXCEPTION_INPUTS = ['release_exception_id', 'configuration_fingerprint', 'release_verifier_sha', 'betta_internal_bootstrap_id'];
 for (const [name, upload] of [['godot-deploy-google-play', 'Upload to Google Play'], ['godot-deploy-app-store', 'Export and upload to App Store Connect']]) {
   test(`${name} keeps legacy release exceptions disabled and uses the central main verifier`, () => {
     const workflow = read(name);
@@ -129,30 +109,20 @@ for (const [name, upload] of [['godot-deploy-google-play', 'Upload to Google Pla
     assert.equal(steps.find(step => step.name === 'Checkout release version authority').with.ref, 'main');
     for (const phase of ['before-build', 'before-deploy']) {
       const step = steps.find(item => item.name === `Verify Editor E2E ${phase}`);
-      if(name==='godot-deploy-google-play'){
-        // 명시적으로 켜지 않은 일반 소비자는 원래 인자만 중앙 검증기에 전달한다.
-        const capture='node() { printf "%s\\n" "$@"; }; git() { printf fixture-source; };\n';
-        const result=spawnSync('bash',['-c',capture+step.run],{encoding:'utf8',env:{...process.env,GITHUB_REPOSITORY:'seorilabs/fixture',EVIDENCE_TAG:'v1.0.0',RELEASE_TRACK:'internal',BETTA_BOOTSTRAP_ID:''}});
-        assert.equal(result.status,0,result.stderr);
-        assert.doesNotMatch(result.stdout,/--betta-internal-bootstrap-id|--report|--artifact-file|--verifier-sha|--release-binding/u);
-      }else assert.doesNotMatch(step.run, /exception|--verifier-sha|--report|--artifact|--release-binding/u);
+      assert.doesNotMatch(step.run, /exception|bootstrap|--verifier-sha|--report|--artifact|--release-binding|--play-/u);
       const keys = ['EVIDENCE_TAG', 'GH_TOKEN'];
-      if (name === 'godot-deploy-google-play'){
-        keys.push('RELEASE_TRACK','BETTA_BOOTSTRAP_ID','BETTA_BOOTSTRAP_TOKEN');
-        if(phase==='before-deploy')keys.push('BETTA_ARTIFACT_FILE');
-      }
       assert.deepEqual(Object.keys(step.env).sort(), keys.sort());
     }
     assert.ok(steps.every(step => !/exception|promotion evidence/iu.test(step.name ?? '')));
-    assert.doesNotMatch(readFileSync(`.github/workflows/${name}.yml`, 'utf8'), /RELEASE_EXCEPTION|SEORI_EXCEPTION|release-exception/u);
+    assert.doesNotMatch(readFileSync(`.github/workflows/${name}.yml`, 'utf8'), /RELEASE_EXCEPTION|SEORI_EXCEPTION|release-exception|BOOTSTRAP/u);
   });
 }
 test('Xcode trigger and the evidence CLI no longer accept release exception arguments', async () => {
   const base = ['--tag', 'v1.1.0', '--bundle-id', 'com.seorilabs.reascend'];
   assert.deepEqual(parseXcodeArgs(base), { tag: 'v1.1.0', bundleId: 'com.seorilabs.reascend', workflowName: '', start: true });
   assert.deepEqual(parseXcodeArgs([...base, '--release-exception-id', 'reascend-1.1.0']), parseXcodeArgs(base));
-  for (const flag of ['--release-exception-id', '--release-binding', '--exception-file', '--preflight', '--risk-notes-file', '--original-evidence-dir', '--xcode-build-number', '--submission-build-id', '--submission-artifact-sha256']) {
+  for (const flag of ['--release-exception-id', '--release-binding', '--exception-file', '--preflight', '--risk-notes-file', '--original-evidence-dir', '--xcode-build-number', '--submission-build-id', '--submission-artifact-sha256',
+    '--verifier-sha', '--report', '--artifact-file', '--internal-testflight-bootstrap-id', '--betta-internal-bootstrap-id', '--play-track', '--play-operation']) {
     await assert.rejects(runDevelopmentEvidenceCli(['--repo', 'seorilabs/example', '--sha', 'a'.repeat(40), '--target', 'google-play', '--phase', 'before-build', flag, 'x']), /INVALID_EVIDENCE_ARGUMENT/u, flag);
   }
-  await assert.rejects(runDevelopmentEvidenceCli(['--repo', 'seorilabs/example', '--sha', 'a'.repeat(40), '--target', 'app-store', '--phase', 'before-build', '--verifier-sha', 'b'.repeat(40)]), /INTERNAL_TESTFLIGHT_BOOTSTRAP_ID_REQUIRED/u);
 });
