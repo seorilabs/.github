@@ -102,6 +102,11 @@ test('AC-6 a market report comes before the shared one in the same phase, and a 
   assert.equal((await verify(releaseWith({ ...assets, [later]: document }), { phase: 'before-deploy' })).assetId, 32);
   assert.equal((await verify(releaseWith({ ...assets, [later]: document }))).assetId, 31);
 });
+test('AC-6 a shared report that omits the market is rejected instead of falling back to an earlier phase', async () => {
+  const assets = { 'development-evidence.google-play.before-build.json': evidence(), 'development-evidence.before-deploy.json': evidence({ target: ['app-store'] }) };
+  await assert.rejects(verify(releaseWith(assets), { phase: 'before-deploy' }), /CANDIDATE_MISMATCH target/u);
+  assert.equal((await verify(releaseWith({ ...assets, 'development-evidence.google-play.before-deploy.json': evidence() }), { phase: 'before-deploy' })).assetId, 32);
+});
 test('AC-6 a missing report names the shared file too', async () => {
   await assert.rejects(verify(releaseWith({})), /REQUIRED_DEVELOPMENT_EVIDENCE_MISSING development-evidence\.google-play\.before-build\.json \| development-evidence\.before-build\.json$/u);
 });

@@ -582,7 +582,7 @@
           "const": "development-evidence.<phase>.json"
         },
         "releaseAssetPriority": {
-          "const": "per-phase-target-asset-then-shared-asset-naming-the-target"
+          "const": "per-phase-target-asset-then-shared-asset-rejected-when-it-omits-the-target"
         },
         "verifier": {
           "const": "scripts/release/verify-development-evidence.mjs"

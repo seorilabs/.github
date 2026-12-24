@@ -156,7 +156,7 @@ runs:
   evidenceSchema: contracts/development-evidence.schema.json
   releaseAssetPattern: development-evidence.<target>.<phase>.json
   sharedReleaseAssetPattern: development-evidence.<phase>.json
-  releaseAssetPriority: per-phase-target-asset-then-shared-asset-naming-the-target
+  releaseAssetPriority: per-phase-target-asset-then-shared-asset-rejected-when-it-omits-the-target
   verifier: scripts/release/verify-development-evidence.mjs
   ciExecutor:
     executor: ci

@@ -256,7 +256,7 @@ Play의 테스트 트랙 사이 승격은 `before-deploy`, production 승격은 
 
 근거에는 계획을 복사하지 않는다. 검증기가 각 `testPlan`을 `approvedCommit`에서 직접 읽고, `approvedCommit`이 후보의 조상인지 확인한다. 기능 목록도 후보 SHA에서 직접 읽는다.
 
-기록 커밋이 검수 SHA를 다시 바꾸는 문제를 피하려고, 최종 후보에 대한 JSON은 소스 밖에 저장한다. 태그 릴리스는 GitHub Release에 `development-evidence.<target>.<phase>.json`을 붙인다. 여러 마켓의 근거가 같으면 `target`에 마켓을 모두 적은 `development-evidence.<phase>.json` 하나로 대신한다. 검증기는 단계마다 마켓 전용 자산을 먼저 찾고 없으면 공용 자산을 읽으며, 검증 중인 마켓이 `target`에 없으면 거절한다. 실기기와 실제 SDK 실행은 공용 자산에서도 실행마다 마켓을 적는다. 나중 단계 자산이 없으면 앞 단계 자산을 읽는다(`before-release` → `before-deploy` → `before-build`). 실기기 실행을 마친 뒤에는 그 실행을 더한 근거를 `before-release` 자산으로 올린다. 업로드 직전에는 자산을 다시 조회한다.
+기록 커밋이 검수 SHA를 다시 바꾸는 문제를 피하려고, 최종 후보에 대한 JSON은 소스 밖에 저장한다. 태그 릴리스는 GitHub Release에 `development-evidence.<target>.<phase>.json`을 붙인다. 여러 마켓의 근거가 같으면 `target`에 마켓을 모두 적은 `development-evidence.<phase>.json` 하나로 대신한다. 검증기는 단계마다 마켓 전용 자산을 먼저 찾고 없으면 공용 자산을 읽으며, 검증 중인 마켓이 `target`에 없으면 거절한다. 이때 앞 단계 자산으로 넘어가지 않으므로, 한 마켓만 근거가 다르면 그 단계의 마켓 전용 자산을 함께 올린다. 실기기와 실제 SDK 실행은 공용 자산에서도 실행마다 마켓을 적는다. 나중 단계 자산이 없으면 앞 단계 자산을 읽는다(`before-release` → `before-deploy` → `before-build`). 실기기 실행을 마친 뒤에는 그 실행을 더한 근거를 `before-release` 자산으로 올린다. 업로드 직전에는 자산을 다시 조회한다.
 
 ```text
 development-evidence.before-build.json                 # "target": ["google-play", "app-store"]

@@ -175,6 +175,8 @@ on:
   workflow_dispatch:
     inputs:
       release_tag: { type: string, required: false, default: "" }
+permissions:
+  contents: read
 jobs:
   build:
     uses: seorilabs/.github/.github/workflows/rn-build-ait.yml@main
@@ -274,6 +276,9 @@ on:
       memo: { type: string, required: false, default: "" }
     secrets:
       APPS_IN_TOSS_API_KEY: { required: true }
+permissions:
+  contents: read
+  packages: read
 jobs:
   ait:
     uses: seorilabs/.github/.github/workflows/rn-deploy-ait.yml@main
@@ -299,7 +304,7 @@ on:
       release_tag: { type: string, required: false, default: "" }
       deploy_ait: { type: boolean, default: true }
       deploy_google_play: { type: boolean, default: true }
-permissions: { contents: read, id-token: write }
+permissions: { contents: read, id-token: write, packages: read }
 concurrency:
   group: deploy-all-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
