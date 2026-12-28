@@ -778,9 +778,15 @@
         "target": "web",
         "phase": "before-deploy",
         "developmentEvidence": "not-required",
-        "triggers": ["push-to-main", "dispatch-on-main"],
+        "triggers": ["push-to-main", "dispatch-on-main", "schedule-on-main"],
         "repositoryCi": "required",
-        "repositories": ["seorilabs/game-web"]
+        "repositories": [
+          "seorilabs/game-web",
+          "seorilabs/firmdex",
+          "seorilabs/franchise-view",
+          "seorilabs/seoritales",
+          "seorilabs/smash-and-slice"
+        ]
       }
     }
   }
