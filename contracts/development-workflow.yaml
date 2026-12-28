@@ -218,6 +218,11 @@ webDeployException:
   triggers:
     - push-to-main
     - dispatch-on-main
+    - schedule-on-main
   repositoryCi: required
   repositories:
     - seorilabs/game-web
+    - seorilabs/firmdex
+    - seorilabs/franchise-view
+    - seorilabs/seoritales
+    - seorilabs/smash-and-slice
