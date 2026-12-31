@@ -293,9 +293,13 @@
         "appliesTo",
         "minimumLevel",
         "completion",
+        "fullRounds",
+        "parallelFullRounds",
+        "fixesRounds",
+        "failingDefects",
         "blockedRounds",
         "omittedEarlierRounds",
-        "changedScreensSinceLastPass",
+        "unreviewedChangesSinceFullRound",
         "planBeforeEveryRound",
         "everyRound",
         "execution",
@@ -316,29 +320,41 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "consecutivePasses",
-            "completedRounds",
-            "lastRound"
+            "fullRounds",
+            "lastRound",
+            "failedFeatures"
           ],
           "properties": {
-            "consecutivePasses": {
+            "fullRounds": {
               "const": 2
-            },
-            "completedRounds": {
-              "const": 3
             },
             "lastRound": {
               "const": "passed"
+            },
+            "failedFeatures": {
+              "const": "each-passes-in-a-later-round"
             }
           }
         },
+        "fullRounds": {
+          "const": "all-core-features"
+        },
+        "parallelFullRounds": {
+          "const": "two-on-same-candidate-by-different-reviewers"
+        },
+        "fixesRounds": {
+          "const": "after-full-rounds-cover-unpassed-features-and-changed-screens"
+        },
+        "failingDefects": {
+          "const": "major-only-as-judged-by-reviewer"
+        },
         "blockedRounds": {
-          "const": "not-counted-as-completed-or-toward-extra-round-approval"
+          "const": "not-counted-as-completed-or-as-feature-failure"
         },
         "omittedEarlierRounds": {
           "const": "first-round-keeps-real-number-and-links-prior-review-report"
         },
-        "changedScreensSinceLastPass": {
+        "unreviewedChangesSinceFullRound": {
           "const": "reported-not-blocking"
         },
         "planBeforeEveryRound": {
@@ -357,7 +373,20 @@
           "const": "when-needed"
         },
         "extraRounds": {
-          "const": "prior-human-approval-with-scope-time-cost-after-three-completed-rounds"
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "afterSameFeatureFailures",
+            "approval"
+          ],
+          "properties": {
+            "afterSameFeatureFailures": {
+              "const": 3
+            },
+            "approval": {
+              "const": "prior-human-approval-with-scope-time-cost"
+            }
+          }
         },
         "selfRoleSwitchCountsAsIndependent": {
           "const": false
@@ -733,7 +762,7 @@
             "verifier-required-check-or-ruleset-block",
             "planned-environment-unavailable",
             "market-rejection-outside-approved-scope",
-            "redesign-unresolved-after-three-rounds",
+            "redesign-same-feature-failed-three-times",
             "separately-approved-action"
           ]
         },
@@ -778,7 +807,11 @@
         "target": "web",
         "phase": "before-deploy",
         "developmentEvidence": "not-required",
-        "triggers": ["push-to-main", "dispatch-on-main", "schedule-on-main"],
+        "triggers": [
+          "push-to-main",
+          "dispatch-on-main",
+          "schedule-on-main"
+        ],
         "repositoryCi": "required",
         "repositories": [
           "seorilabs/game-web",

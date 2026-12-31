@@ -144,7 +144,7 @@ test('AC-5 every L3 run needs a different executor, ignoring case and spaces', (
   assert.deepEqual(check(evidence({ runs: [fullDev()] }), ctx).errors, []);
 });
 
-// AC-6: 새 화면·UI 개편은 L3와 3회 검수다.
+// AC-6: 새 화면·UI 개편은 L3와 독립 검수다.
 test('AC-6 redesign below L3 is an invalid plan', () => {
   assert.ok(errorsOf(evidence(), withPlan({ redesign: true, level: 'L2', environments: ['android'] })).some(error => error.startsWith(`TEST_PLAN_INVALID ${DESIGN}`)));
 });
@@ -156,10 +156,11 @@ test('AC-6 redesign requires independent rounds', () => {
   document.reviewRounds[1].reviewer = 'author-agent';
   assert.ok(errorsOf(document, ctx).includes('INDEPENDENT_REVIEW_REQUIRED'));
 });
-test('AC-6 a fourth redesign round needs prior human approval', () => {
+test('AC-6 a redesign round after three failures of one feature needs prior human approval', () => {
   const ctx = withPlan({ redesign: true, level: 'L3' });
   const document = evidence({ runs: [fullDev()], reviewRounds: rounds() });
-  document.reviewRounds.push({ ...document.reviewRounds[2], number: 4, plannedAt: '2026-10-14T04:00:00Z', startedAt: '2026-10-14T04:01:00Z', completedAt: '2026-10-14T04:10:00Z' });
+  for (const round of document.reviewRounds) Object.assign(round.functional, { status: 'failed', failedFeatureIds: ['create'], resolutionEvidence: 'https://example.com/resolved' });
+  document.reviewRounds.push({ ...rounds()[2], number: 4, plannedAt: '2026-10-14T04:00:00Z', startedAt: '2026-10-14T04:01:00Z', completedAt: '2026-10-14T04:10:00Z' });
   assert.ok(errorsOf(document, ctx).includes('EXTRA_ROUND_APPROVAL_REQUIRED'));
   document.additionalIterationApproval = { approverKind: 'human', approver: 'owner', approvedAt: '2026-10-14T03:50:00Z', maxRound: 4, evidence: 'https://example.com/extra' };
   assert.deepEqual(check(document, ctx).errors, []);
@@ -341,10 +342,12 @@ test('a design must use the test plan in its own folder', () => {
 function separateUiApprovalsFixture(){
  const ctx=withPlan({redesign:true,level:'L3'}),document=evidence({runs:[fullDev()],reviewRounds:rounds()});
  document.additionalIterationApproval=null;document.additionalIterationApprovals=[];
+ const failed={status:'failed',resolutionEvidence:'https://example.com/later-synthetic-resolution'};
+ for(const round of document.reviewRounds)for(const aspect of ['functional','ux'])Object.assign(round[aspect],failed);
  for(const [number,minute,approvedMinute]of [[4,'00','03:50'],[5,'20','04:15'],[6,'30','04:28'],[7,'40','04:38']]){
-  const round=structuredClone(document.reviewRounds[2]);
+  const round=structuredClone(rounds()[2]);
   Object.assign(round,{number,plannedAt:`2026-10-14T04:${minute}:00Z`,startedAt:`2026-10-14T04:${String(Number(minute)+1).padStart(2,'0')}:00Z`,completedAt:`2026-10-14T04:${String(Number(minute)+10).padStart(2,'0')}:00Z`});
-  if(number<7)for(const aspect of ['functional','ux'])Object.assign(round[aspect],{status:'failed',resolutionEvidence:'https://example.com/later-synthetic-resolution'});
+  if(number<7)for(const aspect of ['functional','ux'])Object.assign(round[aspect],failed);
   document.reviewRounds.push(round);
   document.additionalIterationApprovals.push({approverKind:'human',approver:'owner',approvedAt:`2026-10-14T${approvedMinute}:00Z`,maxRound:number,evidence:`https://example.com/ui${number}-approval`});
  }

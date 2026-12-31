@@ -25,24 +25,21 @@ const CI_EXECUTOR = policy.runs.ciExecutor.executor;
 const sameFolder = design => design.testPlan === `${String(design.document).split('/').slice(0, 3).join('/')}/test-plan.json`;
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const aspects = round => [round.functional, round.ux];
-const passedRound = round => aspects(round).every(result => result.status === 'passed');
-const blockedRound = round => aspects(round).some(result => result.status === 'blocked');
-
-// 새 화면·UI 개편의 검수는 마지막 두 회차가 연속으로 통과했거나, 완료한 회차가 3회 이상이고 마지막이 통과했을 때 끝난다.
-// 실행하지 못한(blocked) 회차는 완료 회차와 추가 승인 계산에서 뺀다.
-function reviewComplete(rounds) {
-  const last = rounds.slice(-REVIEW.completion.consecutivePasses);
-  return rounds.length > 0 && passedRound(rounds.at(-1))
-    && ((last.length === REVIEW.completion.consecutivePasses && last.every(passedRound))
-      || rounds.filter(round => !blockedRound(round)).length >= REVIEW.completion.completedRounds);
-}
+const ASPECTS = ['functional', 'ux'];
+const passedRound = round => ASPECTS.every(aspect => round[aspect].status === 'passed');
+const blockedRound = round => ASPECTS.some(aspect => round[aspect].status === 'blocked');
+const fullRound = round => round.scope !== 'fixes';
+const coversFeature = (round, id) => ASPECTS.every(aspect => round[aspect].featureIds.includes(id));
+// 실패한 판정이 실패한 기능을 따로 적지 않았으면 그 판정이 다룬 기능을 모두 실패로 본다.
+const failedFeatures = ({ status, featureIds, failedFeatureIds }) => failedFeatureIds ?? (status === 'failed' ? featureIds : []);
+const parallelRounds = (a, b) => fullRound(a) && fullRound(b) && a.sourceSha === b.sourceSha && !sameName(a.reviewer, b.reviewer);
 
 // 회차를 기록했다면 재설계가 아니어도 순서·독립성·해결 여부를 확인한다.
+// 새 화면·UI 개편의 검수는 전체 회차를 두 번 이상 마쳤고, 마지막 회차가 통과했으며, 실패한 기능이 모두 그 뒤에 통과했을 때 끝난다.
+// 실행하지 못한(blocked) 회차는 마친 회차와 실패 횟수에 넣지 않는다.
 function checkReviewRounds(document, { redesign, coreFeatures, inventoryIds, times, errors }) {
   const rounds = document.reviewRounds;
   if (document.productKind === 'service' && rounds.length !== 0) errors.push('SERVICE_WITH_UI_ROUNDS');
-  if (redesign && (coreFeatures.length === 0 || !reviewComplete(rounds))) errors.push('UI_REVIEW_INCOMPLETE');
   // 앞 회차를 근거에서 생략하면 첫 번호를 실제 번호로 적고 그 보고서를 연결한다.
   const first = rounds[0]?.number ?? 1;
   if (first !== 1 && !document.priorReviewReport) errors.push('PRIOR_REVIEW_REPORT_REQUIRED');
@@ -54,39 +51,74 @@ function checkReviewRounds(document, { redesign, coreFeatures, inventoryIds, tim
       return !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 19) !== approval.approvedAt.slice(0, 19);
     })) errors.push('INVALID_ADDITIONAL_ITERATION_APPROVAL_TIME');
   }
-  let previousEnd = 0, blockedBefore = 0;
+  // 기능별 실패 횟수(count), 마지막으로 실패한 회차가 끝난 시각(until), 실패한 뒤 아직 통과하지 못한 판정(pending).
+  const failures = new Map();
+  const unpassed = () => [...failures.keys()].filter(id => failures.get(id).pending.size > 0);
+  let fullRounds = 0, blockedBefore = 0;
   rounds.forEach((round, index) => {
-    const last = index === rounds.length - 1, blocked = blockedRound(round);
+    const last = index === rounds.length - 1, blocked = blockedRound(round), full = fullRound(round);
+    const plannedAt = Date.parse(round.plannedAt), completedAt = Date.parse(round.completedAt);
     if (round.number !== first + index) errors.push('ROUND_SEQUENCE');
     times(round, `round-${round.number}`);
-    if (Date.parse(round.plannedAt) < previousEnd) errors.push('ROUND_OVERLAP');
-    previousEnd = Date.parse(round.completedAt);
+    // 같은 후보의 전체 회차 둘은 검수자가 다르면 동시에 할 수 있다.
+    const overlapping = rounds.slice(0, index).filter(other => plannedAt < Date.parse(other.completedAt));
+    if (overlapping.length > 1 || overlapping.some(other => !parallelRounds(round, other))) errors.push('ROUND_OVERLAP');
     if (sameName(round.reviewer, document.implementer)) errors.push('INDEPENDENT_REVIEW_REQUIRED');
-    for (const aspect of ['functional', 'ux']) {
-      const { status, featureIds, resolutionEvidence } = round[aspect];
-      if (featureIds.some(id => !inventoryIds.has(id)) || (!blocked && coreFeatures.some(id => !featureIds.includes(id)))) errors.push(`FEATURE_COVERAGE ${aspect}-${round.number}`);
+    if (!full && fullRounds < REVIEW.completion.fullRounds) errors.push('FIXES_ROUND_BEFORE_FULL_REVIEWS');
+    const required = full ? coreFeatures : unpassed();
+    for (const aspect of ASPECTS) {
+      const { status, featureIds, failedFeatureIds, resolutionEvidence } = round[aspect];
+      if (featureIds.some(id => !inventoryIds.has(id)) || (!blocked && required.some(id => !featureIds.includes(id)))) errors.push(`FEATURE_COVERAGE ${aspect}-${round.number}`);
+      if (failedFeatureIds && (status === 'passed' || failedFeatureIds.some(id => !featureIds.includes(id)))) errors.push(`FAILED_FEATURE_MISMATCH ${aspect}-${round.number}`);
       if (status !== 'passed' && (last || !resolutionEvidence)) errors.push(`UNRESOLVED_REVIEW ${round.number}-${aspect}`);
     }
-    if (blocked) { blockedBefore += 1; return; }
-    const counted = round.number - blockedBefore;
-    if (counted > REVIEW.completion.completedRounds && !approvals.some(approval => approval.maxRound >= counted
-      && Date.parse(approval.approvedAt) <= Date.parse(round.plannedAt))) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
+    if (blocked) blockedBefore += 1;
+    else {
+      const counted = round.number - blockedBefore;
+      if (unpassed().some(id => failures.get(id).count >= REVIEW.extraRounds.afterSameFeatureFailures)
+        && !approvals.some(approval => approval.maxRound >= counted && Date.parse(approval.approvedAt) <= plannedAt)) errors.push('EXTRA_ROUND_APPROVAL_REQUIRED');
+      if (full) fullRounds += 1;
+    }
+    // 동시에 한 회차는 서로의 결과를 바꾸지 않는다. 한쪽의 통과로 다른 쪽의 실패를 지우지 않고, 둘 다 실패해도 한 번으로 센다.
+    const failedIn = Object.fromEntries(ASPECTS.map(aspect => [aspect, failedFeatures(round[aspect])]));
+    for (const [id, { until, pending }] of failures) {
+      if (blocked || plannedAt < until) continue;
+      for (const aspect of pending) if (round[aspect].featureIds.includes(id) && !failedIn[aspect].includes(id)) pending.delete(aspect);
+    }
+    for (const id of new Set(ASPECTS.flatMap(aspect => failedIn[aspect]))) {
+      const { count, until, pending } = failures.get(id) ?? { count: 0, until: 0, pending: new Set() };
+      for (const aspect of ASPECTS) if (failedIn[aspect].includes(id)) pending.add(aspect);
+      failures.set(id, { count: count + (!blocked && plannedAt >= until ? 1 : 0), until: Math.max(until, completedAt), pending });
+    }
   });
+  const complete = coreFeatures.length > 0 && fullRounds >= REVIEW.completion.fullRounds && passedRound(rounds.at(-1)) && unpassed().length === 0;
+  if (redesign && !complete) errors.push('UI_REVIEW_INCOMPLETE');
 }
 
-// 마지막 통과 회차 뒤에 커밋이 바뀌었으면 그 사이 경로가 바뀐 화면을 알린다. 알리기만 하고 판정에는 쓰지 않는다.
-// changedFiles[sha]가 배열이 아니면 비교하지 못했다는 뜻이며 featureIds를 null로 둔다.
-function changedSinceReview(document, { features, changedFiles }) {
-  const round = document.reviewRounds.findLast(passedRound);
-  if (!round || round.sourceSha === document.sourceSha) return {};
-  const files = changedFiles?.[round.sourceSha];
-  const featureIds = Array.isArray(files) ? features.filter(f => (f.paths ?? []).some(path => files.some(file => touches(file, path)))).map(f => f.id) : null;
-  return { changedSinceReview: { round: round.number, sourceSha: round.sourceSha, featureIds } };
+// 마지막 전체 회차부터 끝까지, 실행을 마친 회차.
+function roundsSinceFullReview(rounds) {
+  const completed = rounds.filter(round => !blockedRound(round));
+  const start = completed.findLastIndex(fullRound);
+  return start < 0 ? [] : completed.slice(start);
+}
+
+// 마지막 전체 회차 뒤에 경로가 바뀌었지만 그 뒤 회차가 다루지 않은 기능을 알린다. 알리기만 하고 판정에는 쓰지 않는다.
+// 수정 확인 회차가 다룬 기능은 그 회차의 커밋부터 비교한다. changedFiles[sha]가 배열이 아니면 비교하지 못했다는 뜻이며 featureIds를 null로 둔다.
+function unreviewedChanges(document, { features, changedFiles }) {
+  const rounds = roundsSinceFullReview(document.reviewRounds), full = rounds[0];
+  if (!full || full.sourceSha === document.sourceSha) return {};
+  const filesSince = round => round.sourceSha === document.sourceSha ? [] : changedFiles?.[round.sourceSha];
+  const changed = ({ id, paths = [] }) => {
+    const files = filesSince(rounds.findLast(round => round === full || coversFeature(round, id)));
+    return paths.some(path => files.some(file => touches(file, path)));
+  };
+  const featureIds = rounds.every(round => Array.isArray(filesSince(round))) ? features.filter(changed).map(f => f.id) : null;
+  return { unreviewedChanges: { round: full.number, sourceSha: full.sourceSha, featureIds } };
 }
 
 // context.plans[designId] = { approved, plan }: approvedCommit이 후보의 조상이고 그 커밋에서 읽은 계획일 때만 approved다.
 // context.changes[baseline] = 기준 태그부터 후보까지 바뀐 파일 목록, 기준 커밋을 읽을 수 없으면 null.
-// context.reviewedChanges[sha] = 마지막 통과 회차의 커밋부터 후보까지 바뀐 파일 목록, 비교하지 못했으면 null.
+// context.reviewedChanges[sha] = 마지막 전체 회차와 그 뒤 회차의 커밋부터 후보까지 바뀐 파일 목록, 비교하지 못했으면 null.
 export function validateDevelopmentEvidence(document, context) {
   const errors = [];
   if (!checkSchema(document)) {
@@ -235,7 +267,7 @@ export function validateDevelopmentEvidence(document, context) {
   }
   const unresolved = [...new Set(errors)];
   return { ok: unresolved.length === 0, errors: unresolved, level, completedAt,
-    ...(merged.redesign ? changedSinceReview(document, { features: features.filter(f => uiIds.has(f.id)), changedFiles: context.reviewedChanges }) : {}) };
+    ...(merged.redesign ? unreviewedChanges(document, { features: features.filter(f => uiIds.has(f.id)), changedFiles: context.reviewedChanges }) : {}) };
 }
 
 const EVIDENCE_ARCHIVE_TAG = 'development-evidence';
@@ -248,12 +280,9 @@ const planBaselines = plans => [...new Set(Object.values(plans).map(entry => ent
   .filter(ref => typeof ref === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(ref)))];
 const ciRunUrls = document => document?.schemaVersion === 2 && Array.isArray(document.runs)
   ? [...new Set(document.runs.map(run => run?.ciRun?.url).filter(url => typeof url === 'string' && CI_RUN_URL.test(url)))] : [];
-// 재설계 후보의 마지막 통과 회차가 다른 커밋이면 그 커밋을 돌려준다. 목록 출력에만 쓴다.
-const reviewedShas = (document, plans) => {
-  if (!Object.values(plans).some(entry => entry.plan?.redesign === true) || !Array.isArray(document.reviewRounds)) return [];
-  const sha = document.reviewRounds.findLast(round => round?.functional?.status === 'passed' && round?.ux?.status === 'passed')?.sourceSha;
-  return SHA_PATTERN.test(sha ?? '') && sha !== document.sourceSha ? [sha] : [];
-};
+// 재설계 후보에서 마지막 전체 회차와 그 뒤 회차가 본 다른 커밋. 목록 출력에만 쓴다.
+const reviewedShas = (document, plans) => Object.values(plans).some(entry => entry.plan?.redesign === true) && checkSchema(document)
+  ? [...new Set(roundsSinceFullReview(document.reviewRounds).map(round => round.sourceSha))].filter(sha => sha !== document.sourceSha) : [];
 const parseJson = text => { try { return JSON.parse(text); } catch { return null; } };
 
 function decodeContents(file) {
@@ -410,9 +439,9 @@ export async function runDevelopmentEvidenceCli(argv, env = process.env) {
   const after = args.get('after');
   if (after !== undefined && (!Number.isFinite(Date.parse(after)) || !(Date.parse(result.completedAt) >= Date.parse(after)))) throw new Error('EVIDENCE_COMPLETION_BEFORE_BUILD');
   if (env.GITHUB_OUTPUT && result.completedAt) appendFileSync(env.GITHUB_OUTPUT, `completed_at=${result.completedAt}\n`);
-  if (result.changedSinceReview) {
-    const { round, sourceSha, featureIds } = result.changedSinceReview;
-    process.stdout.write(`검수 뒤 바뀐 화면(${round}회차 ${sourceSha.slice(0, 7)} 이후): ${featureIds === null ? '확인하지 못함' : featureIds.join(', ') || '없음'}\n`);
+  if (result.unreviewedChanges) {
+    const { round, sourceSha, featureIds } = result.unreviewedChanges;
+    process.stdout.write(`전체 검수 뒤 바뀌었지만 다시 보지 않은 기능(${round}회차 ${sourceSha.slice(0, 7)} 이후): ${featureIds === null ? '확인하지 못함' : featureIds.join(', ') || '없음'}\n`);
   }
   process.stdout.write(`개발 검수 근거 통과${result.level ? `(${result.level})` : ''}: ${context.target} ${context.phase} ${context.sourceSha}\n`);
   return result;

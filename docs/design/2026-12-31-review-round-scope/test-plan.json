@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "0bc65eae71c1405a9f227a11d400680249d433d4",
+  "changedFeatures": [
+    "redesign-review-completion",
+    "fixes-round-scope",
+    "parallel-full-reviews",
+    "repeated-failure-approval",
+    "unreviewed-change-notice",
+    "review-guidance"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": null
+}
