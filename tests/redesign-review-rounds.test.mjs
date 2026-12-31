@@ -1,4 +1,5 @@
-// 설계 2026-12-24-evidence-gate-relief 1번·2번: UI 개편 검수의 통과 조건, 생략한 이전 회차, 검수 뒤 바뀐 화면.
+// 설계 2026-12-31-review-round-scope: UI 개편 검수의 종료 조건, 수정 확인 회차, 동시 검수, 반복 실패, 다시 보지 않은 기능.
+// 생략한 이전 회차와 삭제한 이력 필드는 설계 2026-12-24-evidence-gate-relief를 따른다.
 // 가상 데이터이며 실제 제품 검수 결과가 아니다.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -28,10 +29,10 @@ const redesign = (outcomes, { first = 1, changes = {}, ctx = {} } = {}) => ({
 const check = f => validateDevelopmentEvidence(f.document, f.ctx);
 const errorsOf = f => check(f).errors;
 
-// AC-1: 마지막 두 회차가 연속으로 통과했거나, 완료한 회차가 3회 이상이고 마지막이 통과했으면 끝난다.
+// AC-1: 전체 회차를 두 번 이상 마쳤고 마지막이 통과했으며 실패한 기능이 모두 그 뒤에 통과했으면 끝난다.
 for (const [outcomes, done] of [
-  ['PP', true], ['FP', false], ['FFP', true], ['P', false], ['FBP', false],
-  ['FPP', true], ['UPP', true], ['PFP', true], ['PBP', false], ['BP', false], ['BPP', true], ['FBPP', true], ['FbP', false], ['', false],
+  ['PP', true], ['FP', true], ['UP', true], ['FFP', true], ['P', false], ['FBP', true],
+  ['FPP', true], ['PFP', true], ['PBP', true], ['BP', false], ['BPP', true], ['FBPP', true], ['FbP', true], ['', false],
 ]) {
   test(`AC-1 rounds ${outcomes || '(none)'} ${done ? 'complete' : 'do not complete'} the redesign review`, () => {
     assert.deepEqual(errorsOf(redesign(outcomes)), done ? [] : ['UI_REVIEW_INCOMPLETE']);
@@ -43,7 +44,7 @@ for (const outcomes of ['PPF', 'PPB', 'FFF']) {
     assert.ok(errors.includes('UI_REVIEW_INCOMPLETE')); assert.ok(errors.includes('UNRESOLVED_REVIEW 3-functional'));
   });
 }
-test('AC-1 blocked rounds do not use up the rounds that need no extra approval', () => {
+test('AC-4 blocked rounds do not count as a failure of the same feature', () => {
   assert.deepEqual(errorsOf(redesign('FBFP')), []);
   assert.deepEqual(errorsOf(redesign('BBFFP')), []);
   assert.ok(errorsOf(redesign('FFFP')).includes('EXTRA_ROUND_APPROVAL_REQUIRED'));
@@ -85,12 +86,13 @@ for (const [name, change] of [
   });
 }
 test('AC-2 evidence may start at its real round number with the earlier report', () => {
-  const extra = { additionalIterationApproval: approval(8) };
-  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: { ...extra, priorReviewReport: REPORT } })), []);
-  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: extra })), ['PRIOR_REVIEW_REPORT_REQUIRED']);
-  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: { priorReviewReport: REPORT } })), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
-  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: { priorReviewReport: REPORT, additionalIterationApproval: approval(8, minute(75)) } })), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
-  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: { priorReviewReport: REPORT, additionalIterationApproval: approval(7) } })), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
+  assert.deepEqual(errorsOf(redesign('PP', { first: 7, changes: { priorReviewReport: REPORT } })), []);
+  assert.deepEqual(errorsOf(redesign('PP', { first: 7 })), ['PRIOR_REVIEW_REPORT_REQUIRED']);
+});
+test('AC-4 the approval limit uses the real round number', () => {
+  const errorsWith = additionalIterationApproval => errorsOf(redesign('FFFP', { first: 7, changes: { priorReviewReport: REPORT, additionalIterationApproval } }));
+  assert.deepEqual(errorsWith(approval(10)), []);
+  for (const rejected of [null, approval(9), approval(10, minute(95))]) assert.deepEqual(errorsWith(rejected), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
 });
 test('AC-2 omitted rounds never count as completed', () => {
   assert.deepEqual(errorsOf(redesign('P', { first: 3, changes: { priorReviewReport: REPORT } })), ['UI_REVIEW_INCOMPLETE']);
@@ -101,26 +103,176 @@ test('AC-2 the earlier report must be a file under docs/qa/<design>/', () => {
   }
 });
 
-// AC-2: 마지막 통과 회차 뒤 바뀐 화면은 알리기만 한다.
+// 회차를 하나씩 적는다. at은 계획 시각(분), failed는 실패한 기능이며 false면 실패 목록을 적지 않은 옛 형식이다.
+const CORE = ['create', 'store', 'purchase'];
+const FIX = 'd'.repeat(40);
+const reviews = (...specs) => {
+  const f = redesign('');
+  f.document.reviewRounds = specs.map(({ at, minutes = 5, outcome = 'P', scope, ids = CORE, failed, sha = SHA, reviewer = 'review-agent' }, index) => {
+    const result = status => ({ status, featureIds: ids, evidence: ['https://example.com/round'],
+      ...(status === 'failed' && failed ? { failedFeatureIds: failed } : {}),
+      ...(status !== 'passed' && index < specs.length - 1 ? { resolutionEvidence: 'https://example.com/resolved' } : {}) });
+    const [functional, ux] = STATUS[outcome];
+    return { ...rounds()[0], number: index + 1, sourceSha: sha, reviewer, ...(scope ? { scope } : {}),
+      plannedAt: minute(at), startedAt: minute(at + 1), completedAt: minute(at + 1 + minutes), functional: result(functional), ux: result(ux) };
+  });
+  return f;
+};
+const full = (at, changes = {}) => ({ at, ...changes });
+const fixes = (at, ids, changes = {}) => ({ at, ids, scope: 'fixes', ...changes });
+
+// AC-1·AC-2: 수정 확인 회차는 전체 회차 두 번 뒤에 실패한 기능만 다시 본다.
+test('AC-1 a fixes round closes the review after two full rounds', () => {
+  assert.deepEqual(errorsOf(reviews(full(60), full(70, { outcome: 'F', failed: ['store'] }), fixes(80, ['store']))), []);
+  assert.deepEqual(errorsOf(reviews(full(60, { outcome: 'F', failed: ['create'] }), full(70, { outcome: 'U', failed: ['store'] }), fixes(80, ['store']))), []);
+});
+test('AC-2 a fixes round needs two completed full rounds before it', () => {
+  assert.deepEqual(errorsOf(reviews(full(60, { outcome: 'F', failed: ['store'] }), fixes(70, ['store']))), ['FIXES_ROUND_BEFORE_FULL_REVIEWS', 'UI_REVIEW_INCOMPLETE']);
+  assert.ok(errorsOf(reviews(full(60, { outcome: 'F', failed: ['store'] }), full(70, { outcome: 'B' }), fixes(80, ['store']))).includes('FIXES_ROUND_BEFORE_FULL_REVIEWS'));
+});
+test('AC-2 a fixes round covers every feature that has not passed yet', () => {
+  const failedTwice = [full(60, { outcome: 'F', failed: ['create'] }), full(70, { outcome: 'U', failed: ['store', 'purchase'] })];
+  assert.deepEqual(errorsOf(reviews(...failedTwice, fixes(80, ['store', 'purchase']))), []);
+  assert.deepEqual(errorsOf(reviews(...failedTwice, fixes(80, ['store']))), ['FEATURE_COVERAGE functional-3', 'FEATURE_COVERAGE ux-3', 'UI_REVIEW_INCOMPLETE']);
+  // 수정 확인에서 다시 실패한 기능만 다음 회차로 넘어간다.
+  const again = fixes(80, ['store', 'purchase'], { outcome: 'F', failed: ['purchase'] });
+  assert.deepEqual(errorsOf(reviews(...failedTwice, again, fixes(90, ['purchase']))), []);
+  assert.ok(errorsOf(reviews(...failedTwice, again, fixes(90, ['store']))).includes('FEATURE_COVERAGE functional-4'));
+});
+test('AC-2 a fixes round judges both function and UX of a failed feature', () => {
+  const f = reviews(full(60), full(70, { outcome: 'F', failed: ['store'] }), fixes(80, ['store']));
+  f.document.reviewRounds[2].ux.featureIds = ['create'];
+  assert.deepEqual(errorsOf(f), ['FEATURE_COVERAGE ux-3']);
+});
+test('AC-1 a feature outside the core passes again under the verdict it failed', () => {
+  const withSettings = aspect => {
+    const f = reviews(full(60), full(70, { outcome: 'F' }), full(80)), [, failed, last] = f.document.reviewRounds;
+    failed.functional.featureIds = [...CORE, 'settings']; last[aspect].featureIds = [...CORE, 'settings'];
+    return errorsOf(f);
+  };
+  assert.deepEqual(withSettings('functional'), []);
+  assert.deepEqual(withSettings('ux'), ['UI_REVIEW_INCOMPLETE']);
+});
+test('AC-2 a failed round without failed features means every feature failed', () => {
+  assert.deepEqual(errorsOf(reviews(full(60), full(70, { outcome: 'F' }), fixes(80, CORE))), []);
+  assert.ok(errorsOf(reviews(full(60), full(70, { outcome: 'F' }), fixes(80, ['store']))).includes('FEATURE_COVERAGE functional-3'));
+});
+test('AC-2 a failure recorded in a blocked round still has to pass later', () => {
+  const blocked = full(80, { outcome: 'B' });
+  const withFailure = last => {
+    const f = reviews(full(60), full(70), blocked, last);
+    Object.assign(f.document.reviewRounds[2].functional, { status: 'failed', failedFeatureIds: ['store'] });
+    return errorsOf(f);
+  };
+  assert.deepEqual(withFailure(fixes(90, ['store'])), []);
+  assert.ok(withFailure(fixes(90, ['create'])).includes('FEATURE_COVERAGE functional-4'));
+});
+test('AC-2 a full round keeps covering every core feature', () => {
+  for (const scope of [undefined, 'full']) {
+    const errors = errorsOf(reviews(full(60), full(70), full(80, { ids: ['store'], scope })));
+    assert.deepEqual(errors, ['FEATURE_COVERAGE functional-3', 'FEATURE_COVERAGE ux-3']);
+  }
+});
+for (const [name, change] of [
+  ['names a feature it did not review', r => { r.functional.failedFeatureIds = ['settings']; }],
+  ['lists failed features on a passed verdict', r => { r.ux.failedFeatureIds = ['store']; }],
+]) {
+  test(`AC-2 a round that ${name} is rejected`, () => {
+    const f = reviews(full(60), full(70, { outcome: 'F', failed: ['store'] }), full(80));
+    change(f.document.reviewRounds[1]);
+    assert.ok(errorsOf(f).some(error => /^FAILED_FEATURE_MISMATCH (functional|ux)-2$/u.test(error)), errorsOf(f).join('\n'));
+  });
+}
+test('AC-2 the evidence format rejects unknown scopes and an empty failed list', () => {
+  assert.ok(errorsOf(reviews(full(60), full(70, { scope: 'partial' }))).some(error => error.startsWith('EVIDENCE_SCHEMA /reviewRounds/1/scope')));
+  assert.ok(errorsOf(reviews(full(60, { outcome: 'F', failed: [] }), full(70))).some(error => error.startsWith('EVIDENCE_SCHEMA /reviewRounds/0/functional/failedFeatureIds')));
+});
+
+// AC-3: 같은 후보의 전체 회차 둘은 검수자가 다르면 동시에 할 수 있다.
+const second = { reviewer: 'second-agent' };
+test('AC-3 two reviewers may run full rounds of one candidate at the same time', () => {
+  assert.deepEqual(errorsOf(reviews(full(60, { minutes: 20 }), full(60, second))), []);
+  assert.deepEqual(errorsOf(reviews(full(60, { minutes: 20, outcome: 'F', failed: ['store'] }), full(62, { ...second, outcome: 'F', failed: ['create'] }), fixes(90, ['store', 'create'], { sha: FIX }))), []);
+});
+for (const [name, specs] of [
+  ['of different candidates', [full(60, { sha: FIX }), full(62, second)]],
+  ['by one reviewer', [full(60), full(62, { reviewer: ' Review-Agent ' })]],
+  ['that include a fixes round', [full(50, { minutes: 1 }), full(55, { minutes: 1 }), full(60), fixes(62, CORE, second)]],
+  ['of three reviewers', [full(60), full(61, second), full(62, { reviewer: 'third-agent' })]],
+  ['that start before an earlier parallel round ended', [full(60, { minutes: 20 }), full(60, second), fixes(70, ['store'])]],
+]) {
+  test(`AC-3 overlapping rounds ${name} are rejected`, () => {
+    assert.ok(errorsOf(reviews(...specs)).includes('ROUND_OVERLAP'), errorsOf(reviews(...specs)).join('\n'));
+  });
+}
+test('AC-3 a pass in a parallel round does not clear the failure the other reviewer found', () => {
+  const failed = { outcome: 'F', failed: ['store'] };
+  assert.deepEqual(errorsOf(reviews(full(60, failed), full(60, second))), ['UI_REVIEW_INCOMPLETE']);
+  assert.deepEqual(errorsOf(reviews(full(60, failed), full(60, second), fixes(70, ['store']))), []);
+});
+
+// AC-4: 회차 수가 아니라 같은 기능의 세 번째 실패가 사람 승인을 요구한다.
+const failing = (at, ...ids) => fixes(at, ids, { outcome: 'F', failed: ids });
+test('AC-4 later rounds need no approval while different features fail', () => {
+  assert.deepEqual(errorsOf(reviews(full(60, { outcome: 'F', failed: ['create'] }), full(70, { outcome: 'F', failed: ['store'] }), failing(80, 'store'),
+    fixes(90, ['store', 'purchase'], { outcome: 'F', failed: ['purchase'] }), failing(100, 'purchase'), fixes(110, ['purchase']))), []);
+});
+test('AC-4 the round after the third failure of one feature needs prior approval', () => {
+  const specs = [full(60, { outcome: 'F', failed: ['store'] }), full(70, { outcome: 'F', failed: ['store'] }), failing(80, 'store'), fixes(90, ['store'])];
+  const errorsWith = additionalIterationApproval => { const f = reviews(...specs); f.document.additionalIterationApproval = additionalIterationApproval; return errorsOf(f); };
+  for (const rejected of [null, approval(4, minute(91))]) assert.deepEqual(errorsWith(rejected), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
+  assert.deepEqual(errorsWith(approval(4, minute(89))), []);
+  // 승인받은 회차에서 통과하면 다른 기능의 이후 회차에는 승인이 필요 없다.
+  specs[3] = fixes(90, ['store', 'create'], { outcome: 'F', failed: ['create'] }); specs.push(fixes(100, ['create']));
+  assert.deepEqual(errorsWith(approval(4, minute(89))), []);
+});
+test('AC-4 a pass in between does not reset the failures of one feature', () => {
+  assert.deepEqual(errorsOf(reviews(full(60, { outcome: 'F', failed: ['store'] }), full(70), failing(80, 'store'), failing(90, 'store'), fixes(100, ['store']))), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
+});
+test('AC-4 one defect found by two parallel reviewers counts as one failure', () => {
+  const failed = { outcome: 'F', failed: ['store'] };
+  assert.deepEqual(errorsOf(reviews(full(60, failed), full(60, { ...second, ...failed }), failing(70, 'store'), fixes(80, ['store']))), []);
+  assert.deepEqual(errorsOf(reviews(full(60, failed), full(60, { ...second, ...failed }), failing(70, 'store'), failing(80, 'store'), fixes(90, ['store']))), ['EXTRA_ROUND_APPROVAL_REQUIRED']);
+});
+
+// AC-5: 전체 검수 뒤 바뀌었지만 이후 회차가 다루지 않은 기능은 알리기만 한다.
 const reviewedEarlier = (files, changes = {}) => {
   const f = redesign('PP', { ctx: { reviewedChanges: { [REVIEWED]: files } }, changes });
   f.document.reviewRounds.forEach(round => { round.sourceSha = REVIEWED; });
   return f;
 };
-test('AC-2 screens changed after the last passing round are reported without failing', () => {
+test('AC-5 features changed after the last full round are reported without failing', () => {
   const result = check(reviewedEarlier(['src/create/form.ts', 'docs/readme.md']));
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.changedSinceReview, { round: 2, sourceSha: REVIEWED, featureIds: ['create'] });
-  assert.deepEqual(check(reviewedEarlier([])).changedSinceReview.featureIds, []);
+  assert.deepEqual(result.unreviewedChanges, { round: 2, sourceSha: REVIEWED, featureIds: ['create'] });
+  assert.deepEqual(check(reviewedEarlier([])).unreviewedChanges.featureIds, []);
 });
-test('AC-2 an unknown comparison is reported as unknown without failing', () => {
+test('AC-5 an unknown comparison is reported as unknown without failing', () => {
   for (const files of [null, undefined]) {
     const result = check(reviewedEarlier(files));
-    assert.deepEqual(result.errors, []); assert.equal(result.changedSinceReview.featureIds, null);
+    assert.deepEqual(result.errors, []); assert.equal(result.unreviewedChanges.featureIds, null);
   }
 });
-test('AC-2 a review of the final candidate reports nothing', () => {
-  assert.equal('changedSinceReview' in check(redesign('PP')), false);
+test('AC-5 a full review of the final candidate reports nothing', () => {
+  assert.equal('unreviewedChanges' in check(redesign('PP')), false);
+});
+const fixedLater = (reviewedChanges, last) => {
+  const f = reviews(full(60, { sha: REVIEWED }), full(70, { sha: REVIEWED, outcome: 'F', failed: ['store'] }), last);
+  f.ctx.reviewedChanges = reviewedChanges;
+  return check(f);
+};
+test('AC-5 a fixes round removes only the features it reviewed', () => {
+  const files = ['src/create/form.ts', 'src/settings/screen.ts'];
+  const result = fixedLater({ [REVIEWED]: files }, fixes(80, ['store', 'create']));
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.unreviewedChanges, { round: 2, sourceSha: REVIEWED, featureIds: ['settings'] });
+});
+test('AC-5 a feature changed again after its fixes round is reported', () => {
+  const last = fixes(80, ['store', 'create'], { sha: FIX });
+  const files = ['src/create/form.ts', 'src/settings/screen.ts'];
+  assert.deepEqual(fixedLater({ [REVIEWED]: files, [FIX]: [] }, last).unreviewedChanges.featureIds, ['settings']);
+  assert.deepEqual(fixedLater({ [REVIEWED]: files, [FIX]: ['src/create/form.ts'] }, last).unreviewedChanges.featureIds, ['create', 'settings']);
+  assert.equal(fixedLater({ [REVIEWED]: files, [FIX]: null }, last).unreviewedChanges.featureIds, null);
 });
 
 const PLAN_PATH = 'docs/design/2026-10-14-example/test-plan.json';
@@ -130,7 +282,7 @@ for (const [name, comparison, featureIds] of [
   ['a readable comparison', reply({ status: 'ahead', files: [{ filename: 'src/create/form.ts' }] }), ['create']],
   ['a missing commit', reply({ message: 'Not Found' }, 404), null], ['a denied comparison', reply({ message: 'denied' }, 403), null], ['a failed comparison', reply({ message: 'failed' }, 502), null],
 ]) {
-  test(`AC-2 the Release verifier reports changed screens from ${name}`, async () => {
+  test(`AC-5 the Release verifier reports unreviewed changes from ${name}`, async () => {
     const { document } = reviewedEarlier([]);
     const fetchImpl = async url => {
       if (url.includes('/releases/tags/')) return reply({ id: 10 });
@@ -145,10 +297,10 @@ for (const [name, comparison, featureIds] of [
       throw new Error(`Unexpected URL ${url}`);
     };
     const result = await verifyReleaseDevelopmentEvidence({ ...context(), tag: 'v1.0.0', token: 'fixture-token', fetchImpl });
-    assert.equal(result.ok, true); assert.deepEqual(result.changedSinceReview.featureIds, featureIds);
+    assert.equal(result.ok, true); assert.deepEqual(result.unreviewedChanges.featureIds, featureIds);
   });
 }
-test('AC-2 the CLI prints changed screens and still passes', () => {
+test('AC-5 the CLI prints unreviewed changes and still passes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'redesign-review-cli-'));
   const git = (...args) => {
     const result = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', ...args], { cwd: dir, encoding: 'utf8' });
@@ -172,9 +324,9 @@ test('AC-2 the CLI prints changed screens and still passes', () => {
     };
     const changed = cli();
     assert.equal(changed.status, 0, changed.stderr);
-    assert.match(changed.stdout, new RegExp(`검수 뒤 바뀐 화면\\(2회차 ${reviewed.slice(0, 7)} 이후\\): create\\n`, 'u'));
+    assert.match(changed.stdout, new RegExp(`전체 검수 뒤 바뀌었지만 다시 보지 않은 기능\\(2회차 ${reviewed.slice(0, 7)} 이후\\): create\\n`, 'u'));
     document.reviewRounds.forEach(round => { round.sourceSha = 'f'.repeat(40); });
     const unknown = cli();
-    assert.equal(unknown.status, 0, unknown.stderr); assert.match(unknown.stdout, /검수 뒤 바뀐 화면\(2회차 fffffff 이후\): 확인하지 못함/u);
+    assert.equal(unknown.status, 0, unknown.stderr); assert.match(unknown.stdout, /전체 검수 뒤 바뀌었지만 다시 보지 않은 기능\(2회차 fffffff 이후\): 확인하지 못함/u);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

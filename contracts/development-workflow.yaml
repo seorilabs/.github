@@ -67,18 +67,24 @@ redesignReview:
   appliesTo: redesign-plan
   minimumLevel: L3
   completion:
-    consecutivePasses: 2
-    completedRounds: 3
+    fullRounds: 2
     lastRound: passed
-  blockedRounds: not-counted-as-completed-or-toward-extra-round-approval
+    failedFeatures: each-passes-in-a-later-round
+  fullRounds: all-core-features
+  parallelFullRounds: two-on-same-candidate-by-different-reviewers
+  fixesRounds: after-full-rounds-cover-unpassed-features-and-changed-screens
+  failingDefects: major-only-as-judged-by-reviewer
+  blockedRounds: not-counted-as-completed-or-as-feature-failure
   omittedEarlierRounds: first-round-keeps-real-number-and-links-prior-review-report
-  changedScreensSinceLastPass: reported-not-blocking
+  unreviewedChangesSinceFullRound: reported-not-blocking
   planBeforeEveryRound: true
   everyRound: functional-and-ux
   execution: real-development-runtime
   reviewer: different-agent-from-implementer
   uxSpecialist: when-needed
-  extraRounds: prior-human-approval-with-scope-time-cost-after-three-completed-rounds
+  extraRounds:
+    afterSameFeatureFailures: 3
+    approval: prior-human-approval-with-scope-time-cost
   selfRoleSwitchCountsAsIndependent: false
   endlessWithinRoundRetries: forbidden
 floors:

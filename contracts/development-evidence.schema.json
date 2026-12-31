@@ -199,6 +199,12 @@
             "type": "integer",
             "minimum": 1
           },
+          "scope": {
+            "enum": [
+              "full",
+              "fixes"
+            ]
+          },
           "sourceSha": {
             "$ref": "#/$defs/sha"
           },
@@ -613,6 +619,9 @@
           ]
         },
         "featureIds": {
+          "$ref": "#/$defs/evidence"
+        },
+        "failedFeatureIds": {
           "$ref": "#/$defs/evidence"
         },
         "evidence": {

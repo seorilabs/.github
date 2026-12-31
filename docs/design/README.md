@@ -33,4 +33,4 @@
 
 | 2026-12-24 | [배포 검증기 규칙 완화와 하한 결함 수정 v1 — 사람 승인](2026-12-24-evidence-gate-relief/design.md) | 대화 승인(검토용 커밋 6826310, 승인 기록은 문서 안) | [#249](https://github.com/seorilabs/.github/issues/249) · [#362](https://github.com/seorilabs/.github/issues/362) | 중앙 검증기·계약 테스트와 과거 후보 재적용 결과 |
 
-| 2026-12-31 | [UI 개편 검수의 3회차부터 고친 곳만 다시 본다 v1 — 사람 검토 대기](2026-12-31-review-round-scope/design.md) | 승인 대기 | 승인 뒤 발행 | 과거 회차 510개와 보고서 61개 재적용 결과(문서 안) |
+| 2026-12-31 | [UI 개편 검수의 3회차부터 고친 곳만 다시 본다 v1 — 사람 승인](2026-12-31-review-round-scope/design.md) | 대화 승인(검토용 커밋 106ab3d, 승인 기록은 문서 안) | [실행 티켓 388](https://github.com/seorilabs/.github/issues/388) | 과거 회차 510개와 보고서 61개 재적용 결과(문서 안) |
