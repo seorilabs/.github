@@ -762,7 +762,7 @@
             "verifier-required-check-or-ruleset-block",
             "planned-environment-unavailable",
             "market-rejection-outside-approved-scope",
-            "redesign-unresolved-after-three-rounds",
+            "redesign-same-feature-failed-three-times",
             "separately-approved-action"
           ]
         },
