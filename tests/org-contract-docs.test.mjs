@@ -52,6 +52,7 @@ const YAML_SCHEMA_VERSIONS = new Map([
   ["contracts/autonomous-issue-policy.yaml", 4],
   ["contracts/release-version-authority.yaml", 3],
   ["contracts/release-policy.yaml", 2],
+  ["contracts/google-play-account-routing.yaml", 2],
 ]);
 
 function localMarkdownTargets(markdown) {

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://seorilabs.github.io/contracts/v1/google-play-account-routing.schema.json",
+  "$id": "https://seorilabs.github.io/contracts/v2/google-play-account-routing.schema.json",
   "title": "Seorilabs Google Play account routing policy",
-  "description": "Public, identity-free routing policy for active, legacy, and retiring Google Play developer accounts.",
+  "description": "Public, identity-free routing policy for default, secondary, and legacy Google Play developer accounts.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,13 +17,13 @@
     "privacy"
   ],
   "properties": {
-    "schemaVersion": { "const": 1 },
-    "id": { "const": "seorilabs-google-play-account-routing-v1" },
-    "defaultNewAppRole": { "const": "primary-korea-personal" },
+    "schemaVersion": { "const": 2 },
+    "id": { "const": "seorilabs-google-play-account-routing-v2" },
+    "defaultNewAppRole": { "const": "default-organization" },
     "accountRoles": {
       "type": "array",
-      "minItems": 3,
-      "maxItems": 3,
+      "minItems": 4,
+      "maxItems": 4,
       "items": { "$ref": "#/$defs/accountRole" }
     },
     "routing": {
@@ -31,16 +31,18 @@
       "additionalProperties": false,
       "required": [
         "newApps",
+        "userDesignatedNewApps",
         "existingApps",
         "advertisingOnly",
         "paidOrPlayBilling",
         "transferRequiresExplicitApproval"
       ],
       "properties": {
-        "newApps": { "const": "primary-korea-personal" },
+        "newApps": { "const": "default-organization" },
+        "userDesignatedNewApps": { "const": "secondary-personal" },
         "existingApps": { "const": "live-owner-until-explicit-transfer" },
         "advertisingOnly": { "const": "no-account-override" },
-        "paidOrPlayBilling": { "const": "primary-korea-personal" },
+        "paidOrPlayBilling": { "const": "selected-account-after-payout-readback" },
         "transferRequiresExplicitApproval": { "const": true }
       }
     },
@@ -126,9 +128,10 @@
   "$defs": {
     "roleId": {
       "enum": [
-        "primary-korea-personal",
+        "default-organization",
+        "secondary-personal",
         "legacy-personal",
-        "retiring-organization"
+        "legacy-organization"
       ]
     },
     "operation": {
@@ -150,7 +153,7 @@
         "role": { "$ref": "#/$defs/roleId" },
         "accountType": { "enum": ["personal", "organization"] },
         "lifecycle": {
-          "enum": ["active", "maintenance-only", "financial-recovery-only"]
+          "enum": ["active", "maintenance-only"]
         },
         "allowedOperations": {
           "type": "array",
