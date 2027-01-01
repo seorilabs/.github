@@ -1,9 +1,19 @@
-schemaVersion: 1
-id: seorilabs-google-play-account-routing-v1
-defaultNewAppRole: primary-korea-personal
+schemaVersion: 2
+id: seorilabs-google-play-account-routing-v2
+defaultNewAppRole: default-organization
 
 accountRoles:
-  - role: primary-korea-personal
+  - role: default-organization
+    accountType: organization
+    lifecycle: active
+    allowedOperations:
+      - new-app
+      - existing-app-maintenance
+      - advertising
+      - paid-app
+      - play-billing
+
+  - role: secondary-personal
     accountType: personal
     lifecycle: active
     allowedOperations:
@@ -20,18 +30,23 @@ accountRoles:
       - existing-app-maintenance
       - advertising
 
-  - role: retiring-organization
+  - role: legacy-organization
     accountType: organization
-    lifecycle: financial-recovery-only
+    lifecycle: maintenance-only
     allowedOperations:
+      - existing-app-maintenance
+      - advertising
       - financial-recovery
       - support
 
 routing:
-  newApps: primary-korea-personal
+  newApps: default-organization
+  # 보조 계정은 사용자가 앱별로 지정했을 때만 쓴다. 에이전트가 스스로 고르지 않는다.
+  userDesignatedNewApps: secondary-personal
   existingApps: live-owner-until-explicit-transfer
   advertisingOnly: no-account-override
-  paidOrPlayBilling: primary-korea-personal
+  # 선택된 계정의 정산 가능 여부를 먼저 읽어 사용자에게 알린다. 계정을 자동으로 바꾸지 않는다.
+  paidOrPlayBilling: selected-account-after-payout-readback
   transferRequiresExplicitApproval: true
 
 testing:

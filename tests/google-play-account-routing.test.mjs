@@ -28,28 +28,42 @@ test("Google Play 계정 라우팅 계약은 strict schema를 통과한다", () 
   assert.equal(validate(policy), true, JSON.stringify(validate.errors));
 });
 
-test("신규 앱과 Play 결제는 한국 개인 기본 역할로만 라우팅한다", () => {
-  assert.equal(policy.defaultNewAppRole, "primary-korea-personal");
-  assert.equal(policy.routing.newApps, "primary-korea-personal");
-  assert.equal(policy.routing.paidOrPlayBilling, "primary-korea-personal");
-  assert.deepEqual(role("primary-korea-personal").allowedOperations, [
-    "new-app",
-    "existing-app-maintenance",
-    "advertising",
-    "paid-app",
-    "play-billing",
-  ]);
+test("신규 앱은 조직 기본 역할로 가고 사용자가 지정한 앱만 보조 개인 역할로 간다", () => {
+  assert.equal(policy.defaultNewAppRole, "default-organization");
+  assert.equal(policy.routing.newApps, "default-organization");
+  assert.equal(policy.routing.userDesignatedNewApps, "secondary-personal");
+  assert.equal(role("default-organization").accountType, "organization");
+  assert.equal(role("secondary-personal").accountType, "personal");
+  for (const id of ["default-organization", "secondary-personal"]) {
+    assert.equal(role(id).lifecycle, "active");
+    assert.deepEqual(role(id).allowedOperations, [
+      "new-app",
+      "existing-app-maintenance",
+      "advertising",
+      "paid-app",
+      "play-billing",
+    ]);
+  }
 });
 
-test("레거시와 종료 대기 역할은 신규 출시와 Play 결제를 허용하지 않는다", () => {
+test("유료 앱과 Play 결제는 고른 계정을 바꾸지 않고 정산 가능 여부를 먼저 읽는다", () => {
+  assert.equal(policy.routing.paidOrPlayBilling, "selected-account-after-payout-readback");
+});
+
+test("레거시 역할은 기존 앱 유지만 하고 신규 출시와 Play 결제 추가를 허용하지 않는다", () => {
   assert.deepEqual(role("legacy-personal").allowedOperations, [
     "existing-app-maintenance",
     "advertising",
   ]);
-  assert.deepEqual(role("retiring-organization").allowedOperations, [
+  assert.deepEqual(role("legacy-organization").allowedOperations, [
+    "existing-app-maintenance",
+    "advertising",
     "financial-recovery",
     "support",
   ]);
+  for (const id of ["legacy-personal", "legacy-organization"]) {
+    assert.equal(role(id).lifecycle, "maintenance-only");
+  }
 });
 
 test("테스트 완화와 광고 수익모델은 계정 선택 기준이 아니다", () => {
